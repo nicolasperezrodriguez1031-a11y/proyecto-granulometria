@@ -59,6 +59,238 @@ st.set_page_config(
 
 
 # ============================================================
+# PERSISTENCIA DE DATOS ENTRE MÓDULOS
+# ============================================================
+
+# Claves correspondientes exclusivamente a campos de entrada
+# que deben conservarse durante la sesión activa.
+#
+# No se incluyen botones, descargas, entradas del chat,
+# resultados calculados ni componentes de activación temporal.
+
+CLAVES_PERSISTENTES = {
+
+    # --------------------------------------------------------
+    # RAZÓN DE REDUCCIÓN
+    # --------------------------------------------------------
+
+    "rr_f80_input",
+    "rr_p80_input",
+    "rr_unidad",
+    "rr_unidad_anterior",
+
+    # --------------------------------------------------------
+    # AGLOMERACIÓN Y CURADO
+    # --------------------------------------------------------
+
+    "agl_lab_base",
+    "agl_lab_unidad",
+    "agl_lab_masa",
+    "agl_lab_humedad_inicial",
+    "agl_lab_humedad_objetivo",
+    "agl_lab_dosificacion",
+    "agl_lab_concentracion",
+    "agl_lab_densidad",
+
+    # --------------------------------------------------------
+    # PREPARACIÓN DE SOLUCIÓN LIXIVIANTE
+    # --------------------------------------------------------
+
+    "lx_unidad_volumen",
+    "lx_volumen_solucion_laboratorio",
+    "lx_ph_objetivo",
+    "lx_pureza_acido",
+    "lx_densidad_acido",
+
+    # --------------------------------------------------------
+    # CALCULADORA FA/FO
+    # --------------------------------------------------------
+
+    "sx_fafo_volumen_total",
+    "sx_fafo_unidad",
+    "sx_fafo_razon",
+
+    # --------------------------------------------------------
+    # SELECTOR DE ETAPA SX
+    # --------------------------------------------------------
+
+    "sx_etapa_seleccionada",
+
+    # --------------------------------------------------------
+    # EXTRACCIÓN POR SOLVENTES
+    # --------------------------------------------------------
+
+    "sx_ex_unidad_volumen",
+    "sx_ex_corriente_concentracion",
+    "sx_ex_forma_ingreso_fases",
+    "sx_ex_razon_fafo",
+    "sx_ex_total_fases",
+    "sx_ex_q_pls",
+    "sx_ex_q_org",
+    "sx_ex_cu_pls",
+    "sx_ex_cu_refino",
+    "sx_ex_cu_org_desc",
+    "sx_ex_cu_org_cargado",
+    "sx_ex_unidad_masa_lab",
+
+    # --------------------------------------------------------
+    # REEXTRACCIÓN POR SOLVENTES
+    # --------------------------------------------------------
+
+    "sx_re_unidad_volumen",
+    "sx_re_corriente_concentracion",
+    "sx_re_forma_ingreso_fases",
+    "sx_re_razon_fafo",
+    "sx_re_total_fases",
+    "sx_re_q_electrolito",
+    "sx_re_q_organico",
+    "sx_re_unidad_masa_lab",
+
+    # --------------------------------------------------------
+    # PREPARACIÓN DE ELECTROLITO RICO
+    # --------------------------------------------------------
+
+    "prep_ew_unidad_volumen",
+    "prep_ew_volumen_l",
+    "prep_ew_volumen_ml",
+    "prep_ew_cobre",
+    "prep_ew_acido",
+    "prep_ew_pureza_acido",
+    "prep_ew_densidad_acido",
+
+    # --------------------------------------------------------
+    # POTENCIALES DE REDUCCIÓN
+    # --------------------------------------------------------
+
+    "potencial_par_catodo",
+    "potencial_par_anodo",
+
+    # --------------------------------------------------------
+    # ELECTRODEPOSICIÓN
+    # --------------------------------------------------------
+
+    # Área catódica activa total
+
+    "ew_lab_unidad_dim",
+    "ew_lab_caras_calculo",
+    "ew_lab_cantidad_catodos",
+
+    # Intensidad de corriente
+
+    "ew_lab_modo_corriente",
+    "ew_lab_corriente_manual",
+    "ew_lab_densidad_corriente",
+    "ew_lab_origen_area",
+    "ew_lab_unidad_area",
+    "ew_lab_caras_activas",
+    "ew_lab_catodos_manual",
+
+    # Masa teórica depositada
+
+    "ew_lab_metal",
+    "ew_lab_unidad_tiempo",
+
+    # Masa real depositada
+
+    "ew_lab_metodo_masa_real",
+    "ew_lab_unidad_masa",
+
+    # Eficiencia de corriente
+
+    "ew_lab_modo_masa_teorica_eficiencia",
+    "ew_lab_modo_masa_real_eficiencia",
+    "ew_lab_masa_teorica_manual_eficiencia",
+    "ew_lab_masa_real_manual_eficiencia",
+}
+
+
+# ============================================================
+# CLAVES DINÁMICAS
+# ============================================================
+
+# Algunos campos utilizan claves que dependen de la unidad
+# seleccionada o del nombre de la corriente metalúrgica.
+#
+# Estos prefijos permiten conservar sus valores sin necesidad
+# de enumerar individualmente todas las unidades disponibles.
+
+PREFIJOS_PERSISTENTES = (
+
+    # Concentraciones de reextracción
+
+    "sx_re_cu_",
+
+    # Dimensiones catódicas
+
+    "ew_lab_largo_",
+    "ew_lab_ancho_",
+
+    # Área ingresada manualmente
+
+    "ew_lab_area_manual_",
+
+    # Tiempo de electrólisis
+
+    "ew_lab_tiempo_",
+
+    # Masas experimentales
+
+    "ew_lab_masa_inicial_",
+    "ew_lab_masa_final_",
+    "ew_lab_masa_lamina_",
+)
+
+
+# ============================================================
+# CONSERVAR ESTADO DE LOS CAMPOS
+# ============================================================
+
+def conservar_datos_modulos():
+    """
+    Conserva los valores de los campos de entrada durante
+    la sesión activa de Streamlit.
+
+    La reasignación de las claves existentes evita que
+    Streamlit elimine automáticamente los datos de widgets
+    que dejan de mostrarse al cambiar de módulo.
+
+    No inicializa campos nuevos ni modifica sus valores
+    predeterminados.
+
+    No modifica resultados calculados, respuestas de IA,
+    fórmulas metalúrgicas ni datos de otros usuarios.
+    """
+
+    claves_actuales = list(st.session_state.keys())
+
+    for clave in claves_actuales:
+
+        if not isinstance(clave, str):
+            continue
+
+        es_clave_persistente = (
+            clave in CLAVES_PERSISTENTES
+        )
+
+        es_clave_dinamica = (
+            clave.startswith(PREFIJOS_PERSISTENTES)
+        )
+
+        if es_clave_persistente or es_clave_dinamica:
+
+            st.session_state[clave] = (
+                st.session_state[clave]
+            )
+
+
+# Ejecutar antes de crear los componentes de la interfaz.
+# De esta manera se conservan también los campos que no
+# se mostrarán durante la ejecución actual.
+
+conservar_datos_modulos()
+
+
+# ============================================================
 # REGISTRO CENTRAL DE PÁGINAS
 # ============================================================
 
