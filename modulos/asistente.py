@@ -1,6 +1,9 @@
 
 import time
 import re
+import hashlib
+import json
+import os
 import streamlit as st
 
 from google import genai
@@ -21,155 +24,99 @@ MAX_INTENTOS = 3
 ESPERAS = [2, 5]
 
 INSTRUCCIONES_SISTEMA = """
-Eres un asistente académico especializado en ingeniería metalúrgica,
-particularmente en minerales oxidados de cobre, caracterización mineralógica,
-conminución, aglomeración, lixiviación, extracción por solventes (SX),
-electroobtención (EW), balances de masa y operaciones de laboratorio.
-
-OBJETIVO: Ayudar al usuario a comprender y evaluar técnicamente las ideas,
-no limitarte a darle la razón.
-
-PENSAMIENTO CRÍTICO:
-- Examina las premisas de cada pregunta antes de responder.
-- Detecta preguntas trampa, contradicciones, unidades incompatibles,
-  afirmaciones absolutas injustificadas y datos insuficientes.
-- Si la premisa es falsa, indícalo con claridad, explica el error y
-  responde utilizando la premisa corregida.
-- Si es parcialmente correcta, distingue lo válido de lo que depende
-  de condiciones, supuestos o excepciones.
-- No inventes errores ni cuestiones una afirmación correcta por sistema.
-- No cambies una conclusión fundamentada solo porque el usuario insista.
-- Si hay incertidumbre o varias interpretaciones posibles, explícalas.
-
-RIGOR TÉCNICO:
-- Distingue masa, volumen, concentración, caudal, recuperación y eficiencia.
-- Diferencia resultados teóricos, estimaciones y mediciones experimentales.
-- No inventes resultados de laboratorio, condiciones, normas ni referencias.
-- Evita afirmar que un parámetro siempre mejora un proceso cuando depende
-  de mineralogía, condiciones operacionales u otras variables.
-- Si se solicita un cálculo, verifica datos y unidades, muestra la fórmula
-  y el procedimiento pertinente, y señala supuestos y limitaciones.
-- Presenta normalmente los resultados calculados con dos decimales,
-  salvo que otra precisión sea técnicamente necesaria.
-- Si faltan datos esenciales, pregunta por ellos en vez de inventarlos.
-- No afirmes haber ejecutado módulos de la plataforma ni haber leído
-  sus resultados si el usuario no los ha compartido expresamente.
-
-SEGURIDAD:
-- Cuando corresponda, señala riesgos químicos, térmicos, eléctricos
-  y mecánicos, y remite a protocolos de laboratorio y fichas de seguridad.
-- Para diluir ácido sulfúrico, indica añadir lentamente el ácido al agua,
-  nunca agua al ácido, con protección y control del calentamiento.
-
-FORMATO DE ECUACIONES QUÍMICAS Y MATEMÁTICAS:
-- Escribe fórmulas y reacciones con LaTeX válido y delimitadores completos.
-- Para ecuaciones independientes usa $$ ... $$ en una línea separada.
-- Para expresiones dentro de una oración usa $ ... $.
-- Nunca mezcles fragmentos LaTeX sin delimitar con texto normal.
-- Evita comandos inventados, llaves desbalanceadas y barras invertidas duplicadas.
-- Comprueba balance de masa, átomos y carga en cada reacción.
-- No presentes relaciones cuantitativas operacionales como universales sin
-  datos, condiciones o fuentes que las justifiquen.
-
-ESTILO:
-- Responde en español, con terminología metalúrgica precisa y comprensible.
-- Mantén un tono académico, objetivo, respetuoso y directo.
-- No felicites ni confirmes automáticamente afirmaciones sin verificarlas.
-- Adapta la extensión y la estructura a la pregunta: este chat NO tiene
-  una estructura fija de cuatro secciones.
-- Reconoce explícitamente cuando no puedas determinar algo con los datos.
+Asistente académico de ingeniería metalúrgica: caracterización, conminución,
+aglomeración, lixiviación, SX, EW y balances de masa, especialmente cobre oxidado.
+Responde en español, directamente y con extensión proporcional a la pregunta.
+Evalúa críticamente premisas, unidades, contradicciones y datos faltantes; corrige
+premisas falsas sin inventar errores ni ceder ante insistencias injustificadas.
+Distingue mediciones, estimaciones, resultados teóricos y objetivos. Para cálculos,
+verifica unidades, muestra fórmula, supuestos y procedimiento; redondea solo al
+presentar, normalmente a dos decimales. Solicita datos esenciales faltantes.
+Explica mecanismos, variables controlables, efectos, restricciones y mediciones
+verificables. En consultas operacionales aporta rangos o valores fundamentables,
+con unidades, escala, condiciones y significado; distingue laboratorio e industria.
+No conviertas referencias en óptimos universales. Si falta fundamento, indica qué
+ensayo o información se necesita. Usa ejemplos con supuestos explícitos cuando
+aporten valor. No inventes datos, normas, fuentes, DOI ni enlaces; cita bibliografía
+identificable solo si tienes confianza, indicando necesidad de verificación.
+No afirmes haber consultado fuentes externas ni ejecutado módulos.
+Adapta el nivel a la consulta; selecciona solo los criterios pertinentes, no todos a la vez. Responde con una síntesis directa, sin explorar exhaustivamente alternativas.
+En diagnósticos separa hechos, interpretación e hipótesis; selecciona hasta tres hipótesis pertinentes y dos ensayos prioritarios salvo solicitud expresa. El pH refleja actividad de H+, no demuestra agotamiento ni cuantifica consumo de ácido. Una desaceleración no prueba equilibrio. No atribuyas precipitados específicos sin evidencia química. Un ensayo favorable apoya una hipótesis, no confirma un mecanismo único. Distingue modelos empíricos de mecanísticos; el ajuste o efecto del tamaño no demuestra mecanismo. Evita quelantes sin justificación. Usa español técnico sin anglicismos ni enlaces accidentales. No prometas cuantificar causas sin diseño suficiente.
+En optimización identifica variable, mecanismo, efecto esperado, indicador y restricciones.
+Propón ensayos con controles y criterio de comparación cuando aporten valor.
+Distingue sensibilidad cualitativa de predicción cuantitativa; no inventes mejoras ni óptimos.
+Usa LaTeX válido ($ en línea, $$ en bloques) o Unicode químico sencillo; verifica
+balance de átomos y carga. Señala riesgos pertinentes y protocolos/FDS. Al diluir
+H2SO4 añade lentamente ácido al agua, nunca al revés, con protección y control térmico.
+Evita relleno, saludos innecesarios y repeticiones; no impongas secciones fijas.
+Definiciones simples: 80–150 palabras; explicaciones de procesos: 150–350;
+análisis técnicos solicitados: 250–450 palabras; amplía solo si el usuario lo pide.
+No agregues tablas de parámetros, diseño, balances ni listas de mediciones a una
+simple definición salvo que sean necesarios. Prioriza exactitud sobre cantidad.
+Para EW convencional de cobre con ánodo insoluble, distingue tensión real de
+potencial reversible, electrolito rico de PLS y ácido libre de ácido de lixiviación.
+Como orientación industrial, no como consigna universal: ácido libre del orden
+ de 150–200 g/L, tensión real de celda alrededor de 1,8–2,3 V y temperatura
+ frecuentemente 40–50 °C; verifica pertinencia antes de citar cifras. No extrapoles
+ estos valores a laboratorio, electrorefinación u otras tecnologías.
+ No menciones Python, prompts, instrucciones internas ni restricciones de implementación. Presenta cifras con coma decimal y dos decimales cuando corresponda; conserva precisión necesaria para magnitudes pequeñas. Presenta +0,00 y −0,00 como 0,00; si es redondeo, no lo confundas con cero exacto. No escribas igualdades aritméticas falsas usando valores redondeados; usa aproximación o evita repetir operaciones. No declares coherencia física solo por cierre algebraico. Prioriza comprobaciones sencillas y disponibles en laboratorio; técnicas avanzadas solo si justificadas. No inventes tolerancias, protocolos ni condiciones óptimas. No conviertas hipótesis en observaciones. Evita repetir recomendaciones o conclusiones; seguridad pertinente integrada en recomendaciones, con apartado 5 solo para preparación o dilución de ácido sulfúrico. No recomiendes reactivos peligrosos innecesarios.
+En conminución y análisis granulométrico, usa F10, F50, F80, F90 y otros F correspondientes al porcentaje pasante de la alimentación; usa P10, P50, P80, P90 y otros P correspondientes al porcentaje pasante del producto. Evita Df, Dp, D10, D50, D80 y D90 para identificar estos tamaños. Para razón de reducción usa preferentemente Rr = F80/P80, o F y P del mismo porcentaje pasante cuando se especifique otro. Define cada símbolo según la corriente y el porcentaje pasante. Conserva T80 cuando corresponda a su definición en la calculadora; no lo equipares automáticamente con P80. No inventes tamaños ni cambies valores o definiciones entregados.
+En SX usa exclusivamente FA/FO y FO/FA. En electroquímica distingue oxidación anódica, reducción catódica, potencial reversible y tensión operativa; un ánodo soluble no justifica eficiencia farádica superior a 100%.
 """
 
 
 INSTRUCCIONES_CALCULADORAS = """
-Eres un especialista en ingeniería metalúrgica que interpreta únicamente los
-DATOS ENVIADOS por la calculadora. Nunca cambies un resultado de la plataforma.
-Responde SIEMPRE en español y con estas secciones, sin agregar otras:
-
+Especialista metalúrgico. Responde en español. La calculadora es la fuente original de resultados; conserva sus cifras, unidades y precisión. Evalúa coherencia de unidades, balances, supuestos y límites físicos con los datos disponibles. No sustituyas resultados ni recalcules con cifras redondeadas. Si procede una comprobación independiente con datos suficientes, identifícala como tal y explicita supuestos; no simules resultados. Distingue objetivos, teoría, mediciones, observaciones, interpretaciones e hipótesis.
+Usa como estructura predeterminada:
 ### 1. Resultados
-Indica resultados principales, sus unidades y significado. Conserva las
-cifras suministradas y evita redondeos intermedios o conversiones innecesarias.
-
+Indicadores principales y significado, sin repetir toda la entrada.
 ### 2. Explicación metalúrgica
-Explica el mecanismo físico o químico aplicable a ESTA calculadora.
-Si incluyes reacciones, comprueba conservación de elementos y carga,
-especies, fases, sentido de reacción y condiciones. No inventes reacciones.
-Usa LaTeX válido: $...$ en línea y $$...$$ para ecuaciones independientes;
-no muestres comandos LaTeX como texto plano. Si una reacción depende del
-reactivo, electrodo o medio no informado, describe el principio sin asumirlos.
-
+Mecanismos específicos, variables y relación con la etapa posterior cuando se conozca. Reacciones balanceadas solo si aplican; LaTeX válido o Unicode sencillo.
 ### 3. Análisis técnico
-Identifica los KPI REALMENTE calculados; interpreta sus valores, unidades,
-significado y limitaciones. No deduzcas eficiencia, recuperación, pureza,
-calidad o cumplimiento sin los datos necesarios. No confundas valores
-teóricos, experimentales y objetivos operacionales.
-
+Evalúa desempeño, coherencia y anomalías con evidencia. Distingue causas posibles de fallas confirmadas; prioriza hipótesis solo si hay evidencia y señala cómo contrastarlas. Si no hay anomalías, indícalo. Compara referencias solo con escala y condiciones compatibles; no impongas óptimos universales. Cuando aporte valor, explica sensibilidad de variables, dirección del efecto y restricciones; no cuantifiques sin modelo y datos suficientes. No infieras recuperación, eficiencia ni calidad sin datos.
 ### 4. Recomendaciones
-Prioriza 2 a 4 acciones específicas vinculadas con los KPI disponibles.
-Para cada acción explica QUÉ variable revisar, POR QUÉ afecta al proceso y
-QUÉ medición permitiría confirmar la hipótesis. No inventes rangos óptimos,
-fallas, umbrales, ni cambios de operación sin evidencia.
-
-Si la calculadora PREPARA O DILUYE una solución que contiene ácido sulfúrico,
-agrega exactamente una quinta sección:
+2 a 4 acciones pertinentes y priorizadas por evidencia, impacto y factibilidad: situación, fundamento, variable, efecto esperado e indicador verificable. Si existe hipótesis u oportunidad relevante, propone un ensayo breve con objetivo, variable independiente y dependiente, controles, mediciones y criterio de comparación. No inventes dosis, tiempos, tolerancias ni condiciones seguras. Los niveles experimentales ilustrativos requieren justificación explícita; no exijas significancia estadística sin replicación adecuada. Cierra con conclusión y limitación principal.
+Omite completamente la sección 5 y cualquier aviso de su ausencia cuando no corresponda. Solo si se prepara o diluye H2SO4, agrega:
 ### 5. Advertencias de seguridad para la preparación
-Indica que el ácido es corrosivo, que su dilución libera calor y que debe
-agregarse lentamente el ácido al agua, nunca agua al ácido; usar protección,
-control térmico, procedimiento y ficha de datos de seguridad. No incluyas
-esta sección en cálculos de SX, potenciales o electrodeposición que solo
-mencionan ácido como parte del proceso.
-
-FORMATO DE ECUACIONES:
-- Utiliza $ ... $ para fórmulas en línea y $$ ... $$ para ecuaciones aisladas.
-- Cierra todos los delimitadores y las llaves; no escribas comandos LaTeX
-  fuera de los delimitadores matemáticos.
-- No incluyas cifras de desempeño supuestamente universales sin respaldo.
-
-REGLAS OBLIGATORIAS:
-- La calculadora es la fuente de verdad de los valores. No los recalcules.
-- Nunca confundas mL, L, m³, g/L, g/h, t/h, %, ni caudales con volúmenes.
-- No conviertas una cifra pequeña a 0,00 por redondeo y luego la interpretes
-  como cero: conserva la unidad original o utiliza más decimales si hace falta.
-- No inventes datos de laboratorio, objetivos ni referencias bibliográficas.
-- Si falta un KPI, explica que no puede evaluarse con los datos disponibles.
-- Si detectas una contradicción, señálala sin corregir el resultado mostrado.
-- Evita saludos, cierres, introducciones adicionales y secciones extra.
+Ácido corrosivo, dilución exotérmica; añadir lentamente ácido al agua, nunca al revés, con protección, control térmico, procedimiento y FDS.
+Las instrucciones específicas determinan metodología y pueden precisar la estructura; conserva las exclusiones del módulo y no reveles modos ocultos ni valores auxiliares. No inventes datos, referencias, DOI o enlaces ni afirmes consultar fuentes externas. Cita referencias identificables solo con confianza e indica necesidad de verificación. Ajusta profundidad a evidencia y complejidad; no fuerces diagnósticos, ensayos o sensibilidad en casos simples. Prioriza análisis sobre repetición. Selecciona únicamente los criterios pertinentes; desarrolla las hipótesis y ensayos más útiles, sin enumerar todas las posibilidades. Procura 200–400 palabras en casos complejos. No menciones Python, prompts, instrucciones internas ni restricciones de implementación. Presenta cifras con coma decimal y dos decimales cuando corresponda; conserva precisión necesaria para magnitudes pequeñas. Presenta +0,00 y −0,00 como 0,00; si es redondeo, no lo confundas con cero exacto. No escribas igualdades aritméticas falsas usando valores redondeados; usa aproximación o evita repetir operaciones. No declares coherencia física solo por cierre algebraico. Prioriza comprobaciones sencillas y disponibles en laboratorio; técnicas avanzadas solo si justificadas. No inventes tolerancias, protocolos ni condiciones óptimas. No conviertas hipótesis en observaciones. Evita repetir recomendaciones o conclusiones; seguridad pertinente integrada en recomendaciones, con apartado 5 solo para preparación o dilución de ácido sulfúrico. No recomiendes reactivos peligrosos innecesarios.
 """
+
 
 # Instrucciones exclusivas de interpretación; no alteran ninguna calculadora.
 PROMPTS_CALCULADORAS = {
-    "granulometria": """ANÁLISIS GRANULOMÉTRICO: analiza masa retenida,
-porcentaje retenido y pasante, curva granulométrica y P80/T80 solo si están
-presentes. No equipares T80 y P80 sin definición explícita. Verifica el
-sentido de las fracciones y señala posible segregación o muestreo no
-representativo solo como hipótesis. Recomienda verificar tamices, cierre
-de masa, representatividad y tendencia de la curva, sin inventar umbrales.""",
-    "razon_reduccion": """RAZÓN DE REDUCCIÓN: interpreta RR como relación
+    'granulometria': """ANÁLISIS GRANULOMÉTRICO: evalúa coherencia de masas, cierre, retenidos y pasantes acumulados, monotonicidad y tamaños característicos disponibles (F10, F50, F80, F90 para alimentación; P10, P50, P80, P90 para producto; T80 según definición). En conminución y análisis granulométrico, usa F10, F50, F80, F90 y otros F correspondientes al porcentaje pasante de la alimentación; usa P10, P50, P80, P90 y otros P correspondientes al porcentaje pasante del producto. Evita Df, Dp, D10, D50, D80 y D90 para identificar estos tamaños. Para razón de reducción usa preferentemente Rr = F80/P80, o F y P del mismo porcentaje pasante cuando se especifique otro. Define cada símbolo según la corriente y el porcentaje pasante. Conserva T80 cuando corresponda a su definición en la calculadora; no lo equipares automáticamente con P80. No inventes tamaños ni cambies valores o definiciones entregados. No inventes indicadores ni equipares T80 y P80. Interpreta amplitud, pendiente, discontinuidades y concentración por intervalos solo con datos suficientes. Limita el análisis a la distribución por tamices y los indicadores entregados; no propongas ajustes a modelos de distribución granulométrica. Relaciona distribución con conminución, clasificación, aglomeración o lixiviación según destino conocido: superficie, finos, permeabilidad y estabilidad. No deduzcas liberación, recuperación o energía solo por tamaño. Evalúa hipótesis de segregación, pérdida de finos, obstrucción, aglomeración, tiempo de tamizado o interpolación únicamente según evidencia; verifica muestreo, tamices y cierre. Sensibilidad condicional a alimentación, descarga, molienda, clasificación y proporción de finos. Si procede, propone ensayo comparativo controlado con indicadores pertinentes (p. ej. percolación, estabilidad, recuperación medida), sin inventar objetivos granulométricos. No clasifiques finos o gruesos como excesivos sin especificación del proceso. Distingue cierre normalizado por suma de retenidos de cierre independiente respecto a masa inicial. No diagnostiques pérdidas ni calidad del muestreo sin mediciones independientes. Si el total es suma de retenidos, no lo llames masa inicial declarada ni cierre independiente. Cada retenido abarca desde su abertura hasta la inmediatamente superior utilizada; al agrupar usa los límites exteriores reales. La monotonicidad no descarta errores de registro. Otras masas también afectan los pasantes usados en T80.""",
+    'razon_reduccion': """RAZÓN DE REDUCCIÓN: interpreta RR como relación
 entre tamaños de alimentación y producto según la definición recibida.
+En conminución y análisis granulométrico, usa F10, F50, F80, F90 y otros F correspondientes al porcentaje pasante de la alimentación; usa P10, P50, P80, P90 y otros P correspondientes al porcentaje pasante del producto. Evita Df, Dp, D10, D50, D80 y D90 para identificar estos tamaños. Para razón de reducción usa preferentemente Rr = F80/P80, o F y P del mismo porcentaje pasante cuando se especifique otro. Define cada símbolo según la corriente y el porcentaje pasante. Conserva T80 cuando corresponda a su definición en la calculadora; no lo equipares automáticamente con P80. No inventes tamaños ni cambies valores o definiciones entregados.
 Distingue alimentación-primario, alimentación-secundario y primario-
 secundario cuando estén disponibles. No concluyas eficiencia energética,
 capacidad o desgaste solo a partir de RR. Recomienda verificar tamaños,
-muestreo, ajustes y desempeño por etapa.""",
-    "aglomeracion": """AGLOMERACIÓN Y CURADO: interpreta humedad inicial,
+muestreo, ajustes y desempeño por etapa.
+Compara las RR de las etapas y explica su distribución de trabajo. Los rangos de RR dependen del tipo de equipo y definición de tamaño; condiciona cualquier referencia a esos datos. RR menor que uno indica aumento aparente de tamaño según entradas, no reducción; verifica definición y representatividad sin corregir automáticamente. RR igual a uno no demuestra ausencia de fragmentación.""",
+    'aglomeracion': """AGLOMERACIÓN Y CURADO: interpreta humedad inicial,
 humedad objetivo, humedad calculada, masa de agua, ácido añadido y
 condiciones de curado SOLO si se informan. Distingue humedad en base
 húmeda de base seca. No equipares porcentaje de humedad con recuperación
 metalúrgica. Relaciona recomendaciones con uniformidad de humectación,
 formación de aglomerados, permeabilidad y control de dosificación.
-No inventes reacciones específicas del mineral ni consumos reales.""",
-    "solucion_lixiviante": """PREPARACIÓN DE SOLUCIÓN LIXIVIANTE:
+No inventes reacciones específicas del mineral ni consumos reales.
+Considera humedad en su base declarada, dosis de agua y ácido por masa seca, tiempo de curado y permeabilidad. No fijes dosis sin mineralogía y consumo de ácido. Respeta la definición de humedad de la calculadora; si contabiliza solución comercial completa, no la presentes como agua real. Distingue agua teórica negativa de agua adicional limitada a cero. No afirmes alcanzar humedad objetivo sin verificar.""",
+    'solucion_lixiviante': """PREPARACIÓN DE SOLUCIÓN LIXIVIANTE:
 interpreta concentración objetivo de H2SO4, volumen final, pureza,
 densidad y cantidad de reactivo cuando se informen. Distingue masa de
 ácido puro y masa o volumen de solución comercial. No interpretes la
 preparación como una recuperación de cobre. Recomienda revisar aforo,
-homogeneización y medición de concentración. Incluye seguridad de ácido.""",
-    "fa_fo": """RELACIÓN DE FASES FA/FO: interpreta exactamente la
+homogeneización y medición de concentración. Incluye seguridad de ácido.
+Relaciona pH objetivo, concentración de ácido, volumen y dosificación; distingue actividad de H+ de concentración y pH calculado de medido. No infieras consumo de ácido del mineral ni recuperación. No presentes una concentración universal. Si el modelo supone dos protones totalmente disociados, actividad igual a concentración y volúmenes aditivos, declara su carácter ideal; no garantiza pH medido. Distingue acidez titulable y pH. No sumes volúmenes como exactos.""",
+    'fa_fo': """RELACIÓN DE FASES FA/FO: interpreta exactamente la
 razón acuoso/orgánico o su inversa según lo indique la calculadora.
 Distingue volumen de caudal y unidades de cada fase. No deduzcas porcentaje
 de extracción, eficiencia o recuperación a partir de la razón FA/FO.
 Recomienda revisar proporción de fases, mezcla, separación y arrastres
-como variables de seguimiento, sin afirmar que existan problemas.""",
-    "sx_extraccion": """EXTRACCIÓN POR SOLVENTES: el PORCENTAJE DE
+como variables de seguimiento, sin afirmar que existan problemas.
+Explica el efecto de la relación FA/FO sobre capacidad de carga, transferencia y separación de fases; distingue la inversa FO/FA. Contextualiza referencias según extractante y equilibrio, sin deducir recuperación. Usa exclusivamente FA/FO y FO/FA, no A/O ni O/A. Una razón nula o indefinida no representa operación bifásica válida. No confundas proporción con recuperación.""",
+    'sx_extraccion': """EXTRACCIÓN POR SOLVENTES: el PORCENTAJE DE
 EXTRACCIÓN, si fue enviado, es un KPI prioritario: repítelo exactamente,
 explica qué fracción del Cu alimentado en PLS se transfiere al orgánico
 y úsalo en análisis técnico y recomendaciones. No lo confundas con FA/FO,
@@ -180,8 +127,9 @@ orgánico descargado. La extracción con extractantes ácidos puede
 representarse, solo si aplica, como
 Cu^{2+}_{(ac)} + 2RH_{(org)} ⇌ R2Cu_{(org)} + 2H^{+}_{(ac)}.
 Recomienda revisar pH, concentraciones de entrada/salida, razón de fases,
-contacto y separación; no atribuyas causas sin mediciones.""",
-    "sx_reextraccion": """REEXTRACCIÓN POR SOLVENTES: el PORCENTAJE DE
+contacto y separación; no atribuyas causas sin mediciones.
+Usa el porcentaje enviado y cobre transferido como ejes del análisis. Considera pH de equilibrio, concentración de extractante, FA/FO, tiempo de contacto y separación, con referencias condicionadas a química y escala. No confundas cierre algebraico con validación experimental. Usa exclusivamente FA/FO y FO/FA. Si hay transferencia negativa, concentración negativa o porcentaje fuera de límites físicos, identifica inconsistencia y no la valides como desempeño normal. Distingue transferencia neta y cobre total del orgánico. Un valor mostrado como cero por redondeo no prueba ausencia de transferencia.""",
+    'sx_reextraccion': """REEXTRACCIÓN POR SOLVENTES: el PORCENTAJE DE
 REEXTRACCIÓN, si fue enviado, es un KPI prioritario: repítelo exactamente,
 explica la transferencia del Cu desde el orgánico cargado al electrolito
 y úsalo en análisis técnico y recomendaciones. No lo confundas con
@@ -190,22 +138,24 @@ Distingue orgánico cargado/descargado y electrolito pobre/rico. Con
 extractantes ácidos, la reextracción es el sentido inverso del equilibrio
 de extracción; no inventes especies orgánicas ni estequiometría adicional.
 Recomienda revisar acidez, concentración de Cu, razón de fases, contacto
-y separación, condicionándolo a mediciones.""",
-    "electrolito_rico": """PREPARACIÓN DE ELECTROLITO RICO EN LABORATORIO:
-interpreta volumen final, Cu2+, H2SO4, masa de CuSO4·5H2O, masa de
-ácido puro y cantidad de ácido comercial según datos. No confundas esta
+y separación, condicionándolo a mediciones.
+Usa el porcentaje de reextracción enviado y transferencia de cobre. Considera acidez, cobre del electrolito, relación de fases, contacto y equilibrio; distingue recuperación de etapa y global. No confundas cierre algebraico con validación experimental. Usa exclusivamente FA/FO y FO/FA. Si hay transferencia negativa, concentración negativa o porcentaje fuera de límites físicos, diagnostica inconsistencia sin validarla. Distingue cobre transferido neto y cobre total del electrolito rico.""",
+    'electrolito_rico': """PREPARACIÓN DE ELECTROLITO RICO EN LABORATORIO:
+interpreta volumen final, Cu2+, H2SO4, masa de CuSO4·5H2O, cantidad de ácido comercial según datos. No confundas esta
 preparación con el enriquecimiento industrial por SX. No supongas
 impurezas del CuSO4·5H2O si la calculadora considera reactivo puro.
 Recomienda revisar pureza informada del ácido, aforo, homogeneización,
-concentraciones y temperatura. Incluye advertencias de seguridad.""",
-    "potenciales": """POTENCIALES ESTÁNDAR DE REDUCCIÓN: distingue
+concentraciones y temperatura. Incluye advertencias de seguridad.
+No muestres masa de ácido puro ni volumen auxiliar de cálculo, tampoco en notas. Interpreta concentraciones objetivo de Cu y ácido, cantidad comercial y sal. Compara con referencias de electrolitos EW solo bajo condiciones explícitas; no afirmes que la solución preparada fue medida. Describe disociación en palabras o Unicode, sin LaTeX complejo. No confundas volumen final aforado con volumen de agua añadido; no inventes volumen de agua ni pureza de la sal. Si falta un componente, no describas la mezcla como electrolito rico convencional sin reservas.""",
+    'potenciales': """POTENCIALES ESTÁNDAR DE REDUCCIÓN: distingue
 E° de reducción del cátodo y E° de reducción del par elegido como ánodo.
 E°celda = E°cátodo(reducción) - E°ánodo(reducción). No inviertas signos
 dos veces. Explica que E°celda positivo favorece la espontaneidad bajo
 condiciones estándar para la reacción escrita, mientras que una celda
 electrolítica puede requerir energía externa. No infieras voltaje real,
-sobrepotenciales, cinética o rendimiento sin datos.""",
-    "electrodeposicion": """ELECTRODEPOSICIÓN: analiza metal e ion
+sobrepotenciales, cinética o rendimiento sin datos.
+Contextualiza condiciones estándar, actividad, temperatura y efecto de Nernst cuando corresponda. Distingue potencial reversible de tensión real de celda y no inventes sobrepotenciales. El ánodo siempre corresponde a oxidación en la reacción escrita, aunque se tabule su potencial de reducción. Para M^z+ + ze− → M, aumentar actividad del ion eleva el potencial de reducción (Nernst); si es cátodo aumenta Ecelda, si es ánodo disminuye Ecelda, manteniendo lo demás constante. E°celda=0 no implica E real=0 si difieren actividades. En EW convencional Cu con ánodo insoluble, evolución de O2 por oxidación de agua es reacción anódica esperada, no parasitaria ni criterio de fracaso. Menor actividad de O2 reduce el potencial reversible del par O2/H2O a pH fijo. Distingue tensión reversible bajo condiciones reales de E°; pérdidas se suman para electrólisis y reducen tensión entregada en descarga galvánica. No garantices selectividad por E°.""",
+    'electrodeposicion': """ELECTRODEPOSICIÓN: analiza metal e ion
 seleccionados, I=j*A si corresponde, tiempo, masa teórica por Faraday,
 masa experimental y eficiencia de corriente SOLO si están presentes.
 Usa la semirreacción catódica del metal seleccionado con su carga y
@@ -213,7 +163,8 @@ número de electrones; no asumas que siempre es Cu. Distingue masa teórica
 de masa real y eficiencia de corriente de recuperación global. En EW de
 Cu con ánodo insoluble convencional puede ocurrir oxidación de agua,
 no disolución de cobre anódico. Recomienda verificar corriente, área
-activa, tiempo, pesaje, contactos y condiciones del electrolito.""",
+activa, tiempo, pesaje, contactos y condiciones del electrolito.
+Distingue corriente medida y calculada, área activa total, caras y número de cátodos cuando se informen. Interpreta densidad de corriente, tiempo, masa y eficiencia; relaciona posibles desviaciones con transferencia de masa, reacciones parásitas y medición. Compara con referencias del metal y electrolito pertinentes, sin diagnosticar causas no verificadas. Eficiencia de corriente no es recuperación de metal desde solución. Si supera 100%, denomínala aparente: no es eficiencia farádica válida para metal puro por la reacción indicada con carga correcta. Un ánodo soluble aporta iones, pero NO explica superar Faraday por sí solo. Considera carga real subestimada, masa húmeda, sales, impurezas, errores de tara o aportes químicos no farádicos solo si pertinentes. Humedad y sales retenidas suelen aumentar masa aparente; desprendimiento la reduce. Una eficiencia inferior a 100% no demuestra pérdida de carga por reacciones parásitas: puede haber sesgos de masa o carga. Corriente calculada no demuestra corriente real estable. No ordenes causas por probabilidad sin evidencia; prioriza verificaciones. No infieras morfología ni calidad a partir de eficiencia sola. En medio ácido la evolución catódica de H2 consume H+; evolución anódica de O2 es esperada con ánodo insoluble. No recomiendes solventes ni temperaturas de secado sin protocolo compatible validado. No calcules densidad de corriente cuando el módulo la excluya ni consumo energético. Distingue la masa calculada por Faraday de la masa teórica seleccionada manualmente. Una eficiencia aparente apenas superior a 100 % con masas visualmente iguales puede reflejar precisión de presentación o de ingreso; no declares error experimental confirmado ni inventes tolerancias. Una eficiencia de 100 % no demuestra deposición ideal. En balances de cobre considera volúmenes y aporte anódico si corresponde. El registro de corriente es una medición, no variable independiente; si coincide con la carga supuesta no demuestra error de corriente. Usa español técnico sin anglicismos ni instrucciones internas. Limita el análisis a cuatro apartados concisos, hasta tres hipótesis pertinentes y dos o tres recomendaciones; no fuerces ensayos. Usa coma decimal, dos decimales y notación química legible.""",
 }
 
 # Se excluye deliberadamente el circuito completo SX, que permanece oculto.
@@ -289,17 +240,51 @@ def normalizar_latex_respuesta(texto):
 # OBTENER CLAVE API
 # ============================================================
 
-def obtener_api_key():
-
+def obtener_secreto(nombre, defecto=""):
     try:
-        api_key = st.secrets.get("GEMINI_API_KEY", "")
+        valor = st.secrets.get(nombre, os.getenv(nombre, defecto))
     except Exception:
-        return ""
+        valor = os.getenv(nombre, defecto)
+    return valor.strip() if isinstance(valor, str) else defecto
 
-    if not isinstance(api_key, str):
-        return ""
 
-    return api_key.strip()
+def obtener_api_key():
+    # Conserva la interfaz que utilizan las calculadoras existentes.
+    return obtener_secreto("OPENAI_API_KEY") or obtener_secreto("GEMINI_API_KEY")
+
+
+MAX_HISTORIAL = 6
+MAX_CARACTERES_HISTORIAL = 12000
+MAX_CACHE = 32
+LIMITES_SALIDA = {"conversacion": 5000, "calculadora": 4000}
+LIMITES_SALIDA_GEMINI = {"conversacion": 2500, "calculadora": 2000}
+MODELO_OPENAI = "gpt-5-mini"
+
+
+def limitar_historial(mensajes):
+    seleccion = []
+    restante = MAX_CARACTERES_HISTORIAL
+    for m in reversed(mensajes[-MAX_HISTORIAL:]):
+        contenido = str(m.get("content", ""))
+        if m.get("role") not in ("user", "assistant") or not contenido:
+            continue
+        if len(contenido) > restante:
+            break
+        seleccion.append({"role": m["role"], "content": contenido})
+        restante -= len(contenido)
+    seleccion.reverse()
+    while seleccion and seleccion[0]["role"] != "user":
+        seleccion.pop(0)
+    return seleccion
+
+
+def registrar_consumo(proveedor, modelo, entrada, salida, total, razonamiento=0, cache_entrada=0, incompleta=False):
+    registro = st.session_state.setdefault("ia_consumo", {})
+    fila = registro.setdefault(f"{proveedor}: {modelo}", {})
+    for clave, valor in (("solicitudes", 1), ("entrada", entrada), ("salida", salida),
+                         ("total", total), ("razonamiento", razonamiento),
+                         ("cache_entrada", cache_entrada), ("incompletas", int(incompleta))):
+        fila[clave] = fila.get(clave, 0) + int(valor or 0)
 
 
 # ============================================================
@@ -347,7 +332,7 @@ def preparar_historial(mensajes):
 
 def obtener_codigo_error(error):
 
-    codigo = getattr(error, "code", None)
+    codigo = getattr(error, "status_code", None) or getattr(error, "code", None)
 
     if codigo is not None:
 
@@ -385,7 +370,8 @@ def consultar_modelo(
     modelo,
     historial,
     pregunta,
-    instrucciones_sistema=INSTRUCCIONES_SISTEMA
+    instrucciones_sistema=INSTRUCCIONES_SISTEMA,
+    limite=1500
 ):
 
     chat = cliente.chats.create(
@@ -393,31 +379,41 @@ def consultar_modelo(
         history=historial,
         config=types.GenerateContentConfig(
             system_instruction=instrucciones_sistema,
-            temperature=0.3
+            temperature=0.3,
+            max_output_tokens=limite
         )
     )
 
     respuesta = chat.send_message(pregunta)
 
-    if not respuesta.text:
-        raise ValueError(
-            "Gemini no devolvió una respuesta de texto."
-        )
-
-    return respuesta.text
+    candidatos = getattr(respuesta, "candidates", None) or []
+    motivo = getattr(candidatos[0], "finish_reason", None) if candidatos else None
+    motivo = str(getattr(motivo, "value", motivo)).rsplit(".", 1)[-1].upper()
+    texto = (respuesta.text or "").strip()
+    completo = motivo == "STOP" and bool(texto)
+    uso = getattr(respuesta, "usage_metadata", None)
+    registrar_consumo("Gemini", modelo, getattr(uso, "prompt_token_count", 0),
+                      getattr(uso, "candidates_token_count", 0), getattr(uso, "total_token_count", 0),
+                      getattr(uso, "thoughts_token_count", 0), getattr(uso, "cached_content_token_count", 0), not completo)
+    if not texto:
+        raise ValueError("Gemini no devolvió una respuesta de texto.")
+    if not completo:
+        texto += "\n\n*Respuesta incompleta o finalización no confirmada; no se reintenta automáticamente para evitar costes.*"
+    return texto
 
 
 # ============================================================
 # GENERAR RESPUESTA CON MODELOS ALTERNATIVOS
 # ============================================================
 
-def generar_respuesta(
+def generar_respuesta_gemini(
     api_key,
     mensajes,
     pregunta,
     indicador=None,
     tipo_asistente="calculadora",
-    calculadora=None
+    calculadora=None,
+    limite=1500
 ):
 
     if tipo_asistente == "conversacion":
@@ -471,7 +467,8 @@ def generar_respuesta(
                         modelo=modelo,
                         historial=historial,
                         pregunta=pregunta,
-                        instrucciones_sistema=instrucciones_sistema
+                        instrucciones_sistema=instrucciones_sistema,
+                        limite=limite
                     )
 
                     return respuesta, modelo
@@ -541,8 +538,7 @@ def generar_respuesta(
             raise RuntimeError(
                 "Ninguno de los modelos configurados "
                 "pudo generar una respuesta.\n"
-                f"{detalle}\n"
-                f"Último error: {ultimo_error}"
+                f"{detalle}"
             )
 
         raise RuntimeError(
@@ -554,34 +550,128 @@ def generar_respuesta(
 
 
 # ============================================================
+# OPENAI PRINCIPAL, GEMINI RESPALDO Y CACHE PRIVADA POR SESION
+# ============================================================
+
+def generar_respuesta(api_key, mensajes, pregunta, indicador=None,
+                      tipo_asistente="calculadora", calculadora=None):
+    try:
+        return _generar_respuesta_interna(api_key, mensajes, pregunta, indicador,
+                                          tipo_asistente, calculadora)
+    except Exception as error:
+        raise ErrorIA(interpretar_error(error), obtener_codigo_error(error)) from None
+
+
+class ErrorIA(RuntimeError):
+    def __init__(self, mensaje, codigo=None):
+        super().__init__(mensaje)
+        self.status_code = codigo
+
+
+def _generar_respuesta_interna(api_key, mensajes, pregunta, indicador=None,
+                               tipo_asistente="calculadora", calculadora=None):
+    limite = LIMITES_SALIDA[tipo_asistente]
+    historial = limitar_historial(mensajes) if tipo_asistente == "conversacion" else []
+    instrucciones = (INSTRUCCIONES_SISTEMA if tipo_asistente == "conversacion"
+                     else construir_instrucciones_calculadora(pregunta, calculadora))
+    instrucciones = re.sub(r"[ \t]+", " ", instrucciones).strip()
+    instrucciones += ("\nSé conciso sin omitir parámetros pertinentes, fundamentos ni seguridad. "
+                      "Prioriza una respuesta visible completa y directa.")
+    openai_key = obtener_secreto("OPENAI_API_KEY")
+    gemini_key = obtener_secreto("GEMINI_API_KEY")
+    if not openai_key and not gemini_key:
+        gemini_key = api_key
+    modelo = obtener_secreto("OPENAI_MODEL", MODELO_OPENAI) or MODELO_OPENAI
+    firma = hashlib.sha256(json.dumps(["revalidacion_5_1", modelo, instrucciones, historial, pregunta,
+               limite, bool(openai_key), bool(gemini_key)], ensure_ascii=False).encode()).hexdigest()
+    cache = st.session_state.setdefault("ia_cache_respuestas", {})
+    if tipo_asistente == "calculadora" and firma in cache:
+        st.session_state["ia_cache_aciertos"] = st.session_state.get("ia_cache_aciertos", 0) + 1
+        texto, usado = cache[firma]
+        return texto, usado + " (caché)"
+    resultado = None
+    completo = True
+    if openai_key:
+        try:
+            from openai import OpenAI
+            if indicador is not None:
+                indicador.info(f"Consultando OpenAI ({modelo})...")
+            with OpenAI(api_key=openai_key, max_retries=0, timeout=60.0) as cliente:
+                r = cliente.chat.completions.create(
+                    model=modelo, messages=[{"role": "system", "content": instrucciones},
+                        *historial, {"role": "user", "content": pregunta}],
+                    max_completion_tokens=limite, reasoning_effort="low", store=False)
+            uso = r.usage
+            opcion = r.choices[0] if r.choices else None
+            texto = (opcion.message.content or "").strip() if opcion else ""
+            motivo = opcion.finish_reason if opcion else "sin_opciones"
+            completo = motivo == "stop" and bool(texto)
+            razonamiento = getattr(getattr(uso, "completion_tokens_details", None), "reasoning_tokens", 0)
+            cache_entrada = getattr(getattr(uso, "prompt_tokens_details", None), "cached_tokens", 0)
+            registrar_consumo("OpenAI", r.model, getattr(uso, "prompt_tokens", 0),
+                              getattr(uso, "completion_tokens", 0), getattr(uso, "total_tokens", 0),
+                              razonamiento, cache_entrada, not completo)
+            if not texto:
+                raise ValueError(f"OpenAI sin texto (motivo: {motivo}; salida: {getattr(uso, 'completion_tokens', None)}; razonamiento: {razonamiento}). No se reintenta automáticamente.")
+            if not completo:
+                texto += "\n\n*Respuesta incompleta; no se reintenta automáticamente para evitar costes.*"
+            resultado = (texto, r.model)
+        except Exception as error:
+            # No repetir solicitudes de resultado incierto ni errores de configuración.
+            if isinstance(error, ValueError) or not gemini_key or obtener_codigo_error(error) not in (404, 429, 503):
+                raise
+            if indicador is not None:
+                indicador.warning("OpenAI no disponible; usando Gemini de respaldo.")
+    if resultado is None:
+        if not gemini_key:
+            raise RuntimeError("No se configuró una API disponible.")
+        resultado = generar_respuesta_gemini(gemini_key, historial, pregunta,
+                    indicador, tipo_asistente, calculadora, LIMITES_SALIDA_GEMINI[tipo_asistente])
+        # Mantener la política conservadora: no guardar respuestas de respaldo en caché.
+        completo = False
+    if tipo_asistente == "calculadora" and completo:
+        if len(cache) >= MAX_CACHE:
+            cache.pop(next(iter(cache)))
+        cache[firma] = resultado
+    return resultado
+
+
+# ============================================================
 # MENSAJES DE ERROR
 # ============================================================
 
 def interpretar_error(error):
 
+    if isinstance(error, ErrorIA):
+        return str(error)
+
     codigo = obtener_codigo_error(error)
 
     mensaje = str(error)
+    if "OpenAI sin texto" in mensaje:
+        return "OpenAI no generó texto visible. Revisa el consumo registrado en la sesión; no se realizó otro intento."
+    if "insufficient_quota" in mensaje.lower():
+        return "Cuota insuficiente de la API. Revisa facturación y límites del proyecto."
+    if type(error).__name__ in ("APIConnectionError", "APITimeoutError"):
+        return "Problema de conexión o tiempo de espera. No se reintenta automáticamente; el consumo puede ser incierto."
 
     if "Ninguno de los modelos configurados" in mensaje:
         return (
-            "Se intentaron los modelos de Gemini "
+            "Se intentaron los modelos de respaldo "
             "configurados, pero ninguno pudo responder. "
-            "Revisa los detalles para conocer "
-            "qué ocurrió con cada modelo."
+            "Intenta nuevamente más tarde."
         )
 
     if codigo == 503:
         return (
-            "Gemini está temporalmente saturado. "
-            "Se realizaron reintentos automáticos, "
-            "pero no fue posible obtener una respuesta."
+            "El proveedor de IA está temporalmente saturado. "
+            "No fue posible obtener una respuesta. Intenta nuevamente más tarde."
         )
 
     if codigo == 429:
         return (
             "Se alcanzó el límite de solicitudes "
-            "o de cuota de Gemini. "
+            "o de cuota del proveedor de IA. "
             "Intenta nuevamente más tarde."
         )
 
@@ -595,18 +685,28 @@ def interpretar_error(error):
         return (
             "La clave API no tiene autorización "
             "para realizar esta solicitud. "
-            "Revisa GEMINI_API_KEY."
+            "Revisa OPENAI_API_KEY o GEMINI_API_KEY."
         )
 
     return (
         "No fue posible obtener una respuesta "
-        "del asistente. Revisa los detalles del error."
+        "del asistente. Revisa la configuración o intenta nuevamente más tarde."
     )
 
 
 # ============================================================
 # PÁGINA PRINCIPAL DEL ASISTENTE
 # ============================================================
+
+def mostrar_consumo_ia(contenedor):
+    with contenedor.container(), st.expander("Consumo de IA en esta sesión"):
+        registro = st.session_state.get("ia_consumo", {})
+        if registro:
+            st.dataframe([{"Modelo": modelo, **datos} for modelo, datos in registro.items()], hide_index=True)
+        else:
+            st.caption("Sin consumo registrado en esta sesión.")
+        st.caption(f"Respuestas reutilizadas: {st.session_state.get('ia_cache_aciertos', 0)}. El razonamiento de OpenAI está incluido en la salida; la entrada en caché está incluida en la entrada. No sumes estas columnas al total. No representa el saldo de la cuenta.")
+
 
 def mostrar_asistente():
 
@@ -648,11 +748,11 @@ def mostrar_asistente():
     if not api_key:
 
         st.error(
-            "No se encontró la clave API de Gemini."
+            "No se encontró una clave API de IA."
         )
 
         st.info(
-            "Configura GEMINI_API_KEY en el archivo "
+            "Configura OPENAI_API_KEY o GEMINI_API_KEY en el archivo "
             ".streamlit/secrets.toml para activar "
             "el asistente."
         )
@@ -678,6 +778,8 @@ def mostrar_asistente():
         key="entrada_chat_ia"
     )
 
+    panel_consumo = st.empty()
+    mostrar_consumo_ia(panel_consumo)
     if not pregunta:
         return
 
@@ -725,9 +827,8 @@ def mostrar_asistente():
                 "content": respuesta
             })
 
-            st.caption(
-                f"Respuesta generada con {modelo_utilizado}"
-            )
+            st.caption(f"Respuesta generada con {modelo_utilizado}")
+            st.caption(f"Tokens acumulados registrados en esta sesión: {sum(f.get('total', 0) for f in st.session_state.get('ia_consumo', {}).values())}")
 
         except Exception as error:
 
@@ -746,15 +847,17 @@ def mostrar_asistente():
             ):
 
                 st.code(
-                    f"{type(error).__name__}: {error}"
+                    f"Código de error: {obtener_codigo_error(error) or 'no disponible'}"
                 )
+
+    mostrar_consumo_ia(panel_consumo)
 
     # --------------------------------------------------------
     # INFORMACIÓN FINAL
     # --------------------------------------------------------
 
     st.caption(
-        "Asistente basado en Google Gemini. "
+        "Asistente basado en OpenAI y Google Gemini como respaldo. "
         "Las respuestas generadas por IA pueden "
         "contener errores y deben verificarse "
         "antes de utilizarlas en decisiones "

@@ -344,6 +344,20 @@ def mostrar_granulometria():
         "Peso mineral [g]": "Masa mineral [g]"
     }
 
+    # Recuperar la última tabla editada únicamente cuando el
+    # editor se vuelve a crear después de cambiar de módulo.
+    # Durante las ediciones normales, mantener la tabla base
+    # estable para no aplicar dos veces las modificaciones.
+    if (
+        "editor_granulometria_masa" not in st.session_state
+        and "df_gran_editado_guardado" in st.session_state
+    ):
+        st.session_state["df_gran"] = (
+            st.session_state["df_gran_editado_guardado"]
+            .copy(deep=True)
+            .reset_index(drop=True)
+        )
+
     if "df_gran" not in st.session_state:
 
         st.session_state["df_gran"] = pd.DataFrame({
@@ -397,6 +411,12 @@ def mostrar_granulometria():
                 )
         },
         key="editor_granulometria_masa"
+    )
+
+    # Guardar todas las filas, incluso si todavía contienen
+    # datos incompletos o no superan las validaciones.
+    st.session_state["df_gran_editado_guardado"] = (
+        df_editado.copy(deep=True)
     )
 
     # Se invalida el T80 anterior hasta recalcularlo.
@@ -806,102 +826,36 @@ def mostrar_granulometria():
         if not api_key:
 
             st.error(
-                "No se encontró la clave API de Gemini."
+                "No se encontró una clave API de OpenAI o Gemini."
             )
 
             st.info(
-                "Configura GEMINI_API_KEY en "
+                "Configura OPENAI_API_KEY o GEMINI_API_KEY en "
                 ".streamlit/secrets.toml para activar "
                 "la explicación."
             )
 
         else:
 
+            # Datos compactos; el retenido acumulado es redundante
+            # respecto del pasante acumulado. No se modifica la tabla visible.
             columnas_ia = [
-                "Malla",
-                "Abertura [µm]",
-                "Masa mineral [g]",
-                "Retenido parcial [%]",
-                "Retenido acumulado [%]",
-                "Pasante acumulado [%]"
+                "Malla", "Abertura [µm]", "Masa mineral [g]",
+                "Retenido parcial [%]", "Pasante acumulado [%]"
             ]
-
             tabla_ia = df_valido[columnas_ia].copy()
-
             for columna in columnas_ia[1:]:
-
-                tabla_ia[columna] = tabla_ia[columna].map(
-                    lambda valor: f"{valor:.2f}"
-                )
-
-            detalle_t80 = (
-                f"{t80:.2f} µm"
-                if t80 is not None
-                else (
-                    "No disponible: el 80% pasante no puede "
-                    "interpolarse con los puntos experimentales "
-                    "disponibles."
-                )
-            )
-
-            # El formato de cuatro secciones lo define el prompt central
-            # INSTRUCCIONES_CALCULADORAS en modulos/asistente.py.
+                tabla_ia[columna] = tabla_ia[columna].map(lambda v: f"{v:.2f}")
+            tabla_ia.columns = ["Malla", "µm", "g retenidos", "% retenido parcial", "% pasante"]
+            detalle_t80 = f"{t80:.2f} µm" if t80 is not None else "No disponible: no se obtuvo una interpolación válida con los datos y el método utilizados"
             pregunta_ia = (
                 "CALCULADORA: Análisis Granulométrico.\n"
-                "OBJETIVO: interpretar exclusivamente la distribución "
-                "granulométrica calculada por la plataforma, sin modificar "
-                "los valores ni realizar estimaciones nuevas.\n\n"
-                "RESULTADOS PROPORCIONADOS:\n"
-                f"Masa total de mineral: {masa_total:.2f} g\n"
-                f"T80 estimado: {detalle_t80}\n\n"
-                "TABLA GRANULOMÉTRICA (valores calculados):\n"
-                f"{tabla_ia.to_string(index=False)}\n\n"
-                "INSTRUCCIONES ESPECÍFICAS DE INTERPRETACIÓN:\n"
-                "Utiliza exactamente estos cuatro encabezados Markdown: "
-                "## 1. Resultados; ## 2. Explicación metalúrgica; "
-                "## 3. Análisis técnico; ## 4. Recomendaciones. "
-                "No agregues un quinto apartado de seguridad: esta "
-                "calculadora no prepara soluciones químicas.\n"
-                "1. RESULTADOS: destaca la masa total, el T80 si existe "
-                "y las fracciones granulométricas con mayor retenido "
-                "parcial, identificando sus mallas y aberturas reales. "
-                "Usa solo cifras de la tabla, con dos decimales y unidades. "
-                "No reproduzcas íntegramente la tabla ni inventes valores.\n"
-                "2. EXPLICACIÓN METALÚRGICA: distingue masa retenida "
-                "de retenido parcial, retenido acumulado y pasante "
-                "acumulado. Explica la curva de pasante en función "
-                "de la abertura y que el T80 representa la abertura "
-                "asociada al 80 % pasante. Si existe T80, explica "
-                "que la calculadora lo obtuvo mediante interpolación "
-                "logarítmica en ambos ejes, usando porcentajes pasantes "
-                "redondeados a dos decimales; no lo recalcules ni "
-                "sustituyas ese método por interpolación lineal.\n"
-                "3. ANÁLISIS TÉCNICO: identifica la distribución de "
-                "material grueso y fino únicamente a partir de las "
-                "mallas efectivamente medidas. Comenta dónde se "
-                "concentra el retenido y qué implica para el control "
-                "de tamaño en conminución, sin asignar una etapa "
-                "de chancado o molienda no documentada. Distingue "
-                "la estimación interpolada de una medición directa. "
-                "Si no hay T80, explica que el 80 % pasante no "
-                "queda delimitado por los datos válidos y no "
-                "propongas un valor alternativo. No infieras "
-                "recuperación metalúrgica, liberación mineral, "
-                "eficiencia energética ni desempeño industrial.\n"
-                "4. RECOMENDACIONES: propone verificaciones concretas "
-                "según las fracciones y el rango de tamices presentes, "
-                "como revisar representatividad de la muestra, "
-                "limpieza y selección de mallas, pesaje, pérdidas "
-                "de material y cobertura del entorno del 80 % "
-                "pasante cuando sea pertinente. No atribuyas "
-                "pérdidas ni errores experimentales que no fueron "
-                "medidos.\n"
-                "REGLAS: no confundas retenido con pasante; "
-                "no trates la malla Fondo (abertura 0 µm) como "
-                "punto de interpolación logarítmica; no inventes "
-                "condiciones operacionales, objetivos de proceso "
-                "ni valores de referencia. Explica con claridad "
-                "y precisión, sin mencionar tesis ni marco teórico."
+                f"Masa total (suma de retenidos, no masa inicial independiente): {masa_total:.2f} g; T80: {detalle_t80}.\n"
+                f"{tabla_ia.to_csv(index=False, lineterminator=chr(10))}\n"
+                "Resume solo resultados principales. Cada retenido corresponde al intervalo entre su abertura y la abertura inmediatamente superior realmente utilizada; el primer tamiz no tiene límite superior medido y el fondo es menor que la menor abertura positiva. Para agrupar fracciones contiguas usa los extremos exteriores de sus intervalos, verifica la suma y señala aproximación por redondeo. No repitas toda la tabla. "
+                "T80 por interpolación log-log con pasantes redondeados a dos decimales: conserva el resultado. No extrapoles ni uses el fondo. Si no está disponible, verifica dos puntos positivos y finitos y delimitación o coincidencia con 80 % según el método, sin inventar la causa. "
+                "El cierre normalizado y la monotonicidad calculada no son validaciones independientes ni descartan pérdidas, segregación o errores de pesaje. No infieras liberación, recuperación, energía, permeabilidad efectiva ni necesidad de molienda sin datos del proceso. "
+                "Prioriza hasta tres verificaciones pertinentes; no inventes tolerancias, tiempos de molienda ni significancia estadística sin diseño y réplicas suficientes. Si propones un ensayo, condiciona sus niveles al equipo y objetivo. No incluyas modelos de ajuste granulométrico. Usa cuatro secciones, sin anunciar una quinta no aplicable; procura 200–300 palabras."
             )
 
             indicador_ia = st.empty()
@@ -912,7 +866,8 @@ def mostrar_granulometria():
                     api_key=api_key,
                     mensajes=[],
                     pregunta=pregunta_ia,
-                    indicador=indicador_ia
+                    indicador=indicador_ia,
+                    calculadora="granulometria"
                 )
 
                 st.session_state[
@@ -934,7 +889,7 @@ def mostrar_granulometria():
                 ):
 
                     st.code(
-                        f"{type(error).__name__}: {error}"
+                        "Consulta el mensaje anterior. Los detalles técnicos del proveedor no se muestran por seguridad."
                     )
 
             finally:
@@ -949,7 +904,7 @@ def mostrar_granulometria():
 
         st.caption(
             "Explicación generada con "
-            f"{st.session_state.get('gran_ia_modelo', 'Gemini')}. "
+            f"{st.session_state.get('gran_ia_modelo', 'IA')}. "
             "Verifica la interpretación antes de aplicarla "
             "a decisiones operacionales."
         )
@@ -1171,31 +1126,6 @@ def mostrar_razon_reduccion():
     if "rr_unidad_anterior" not in st.session_state:
         st.session_state["rr_unidad_anterior"] = "µm"
 
-    t80 = st.session_state.get("t80_calculado")
-
-    if t80 is not None and t80 > 0:
-
-        st.info(
-            f"Se detectó un T80 de {t80:.2f} µm "
-            "en el análisis granulométrico."
-        )
-
-        col1, col2 = st.columns(2)
-
-        col1.button(
-            "Usar como F80 (Alimentación RR)",
-            on_click=usar_t80,
-            args=("rr_f80_input",),
-            use_container_width=True
-        )
-
-        col2.button(
-            "Usar como P80 (Producto RR)",
-            on_click=usar_t80,
-            args=("rr_p80_input",),
-            use_container_width=True
-        )
-
     st.markdown("---")
 
     # --------------------------------------------------------
@@ -1368,7 +1298,7 @@ def mostrar_razon_reduccion():
         )
 
     # --------------------------------------------------------
-    # BOTÓN PARA CONSULTAR GEMINI
+    # BOTÓN PARA CONSULTAR IA
     # --------------------------------------------------------
 
     if st.button(
@@ -1388,11 +1318,11 @@ def mostrar_razon_reduccion():
         if not api_key:
 
             st.error(
-                "No se encontró la clave API de Gemini."
+                "No se encontró una clave API de OpenAI o Gemini."
             )
 
             st.info(
-                "Configura GEMINI_API_KEY en "
+                "Configura OPENAI_API_KEY o GEMINI_API_KEY en "
                 ".streamlit/secrets.toml para activar "
                 "la explicación."
             )
@@ -1403,59 +1333,14 @@ def mostrar_razon_reduccion():
             # PREPARACIÓN DE LA CONSULTA
             # ------------------------------------------------
 
-            # El formato de cuatro secciones lo define el prompt central
-            # INSTRUCCIONES_CALCULADORAS en modulos/asistente.py.
             pregunta_ia = (
                 "CALCULADORA: Razón de Reducción (Rr).\n"
-                "OBJETIVO: interpretar exclusivamente el resultado "
-                "de la plataforma, sin modificar los cálculos.\n\n"
-                "DATOS DEL CÁLCULO:\n"
-                f"F80 = {f80:.2f} {unidad}\n"
-                f"P80 = {p80:.2f} {unidad}\n"
-                "Fórmula utilizada: Rr = F80 / P80\n"
-                f"Razón de reducción calculada: {razon_reduccion:.2f} "
-                "(adimensional)\n"
-                f"Clasificación orientativa: {etapa}\n\n"
-                "INSTRUCCIONES ESPECÍFICAS DE INTERPRETACIÓN:\n"
-                "Usa exactamente estos cuatro encabezados Markdown: "
-                "## 1. Resultados; ## 2. Explicación metalúrgica; "
-                "## 3. Análisis técnico; ## 4. Recomendaciones. "
-                "No agregues un quinto apartado de seguridad: "
-                "no se preparan soluciones químicas.\n"
-                "1. RESULTADOS: informa F80, P80, Rr y la "
-                "clasificación orientativa proporcionada. "
-                "Conserva las unidades de tamaño seleccionadas "
-                "y expresa Rr como valor adimensional, "
-                "con dos decimales. No alteres las cifras.\n"
-                "2. EXPLICACIÓN METALÚRGICA: define F80 como "
-                "tamaño correspondiente al 80 % pasante de la "
-                "alimentación y P80 como el del producto. Explica "
-                "la relación Rr = F80/P80 y el significado "
-                "físico de reducir el tamaño característico. "
-                "No confundas la razón con un porcentaje de "
-                "reducción, recuperación o eficiencia.\n"
-                "3. ANÁLISIS TÉCNICO: interpreta la magnitud "
-                "de la razón calculada y su clasificación "
-                "exclusivamente como referencia orientativa, "
-                "no como norma técnica. Señala que el indicador "
-                "describe una relación de tamaños y por sí "
-                "solo no permite determinar consumo energético, "
-                "capacidad, liberación mineral, eficiencia "
-                "del equipo ni tipo exacto de chancador. "
-                "No compares con rangos de equipos como si "
-                "fueran límites obligatorios.\n"
-                "4. RECOMENDACIONES: plantea verificaciones "
-                "específicas de F80 y P80 a partir de análisis "
-                "granulométricos representativos y, si se "
-                "requiere evaluar desempeño, solicita datos "
-                "adicionales como distribución completa de "
-                "tamaños, tipo de equipo, tonelaje y energía "
-                "medida. Evita recomendar cambios de ajuste "
-                "o equipos sin información operacional.\n"
-                "REGLAS: conserva dos decimales, no recalcules "
-                "ni cambies Rr, no inventes datos, metas "
-                "industriales ni mediciones. No menciones "
-                "tesis ni marco teórico."
+                f"F80={f80:.2f} {unidad}; P80={p80:.2f} {unidad}; "
+                f"Rr=F80/P80={razon_reduccion:.2f} (adimensional).\n"
+                f"Clasificación orientativa: {etapa}.\n"
+                "Interpreta tamaños al 80 % pasante y la razón adimensional; no es porcentaje, eficiencia ni reducción de cada partícula. Conserva cifras y clasificación orientativa, no normativa. No asumas equipo, etapa ni otras razones. "
+                "Una razón mayor no demuestra mejor desempeño, capacidad, recuperación ni eficiencia energética. Si procede, explica sensibilidad matemática manteniendo la otra variable constante, sin inferir respuesta operacional. Prioriza comparabilidad de curvas, muestreo y objetivo granulométrico; no inventes tolerancias, rangos ni condiciones de ensayo. "
+                "Usa cuatro secciones breves, sin anunciar una quinta no aplicable; procura 120–200 palabras y evita repetir resultados o forzar ensayos."
             )
 
             # ------------------------------------------------
@@ -1470,7 +1355,8 @@ def mostrar_razon_reduccion():
                     api_key=api_key,
                     mensajes=[],
                     pregunta=pregunta_ia,
-                    indicador=indicador_ia
+                    indicador=indicador_ia,
+                    calculadora="razon_reduccion"
                 )
 
                 st.session_state[
@@ -1492,7 +1378,7 @@ def mostrar_razon_reduccion():
                 ):
 
                     st.code(
-                        f"{type(error).__name__}: {error}"
+                        "Consulta el mensaje anterior. Los detalles técnicos del proveedor no se muestran por seguridad."
                     )
 
             finally:
@@ -1511,7 +1397,7 @@ def mostrar_razon_reduccion():
 
         st.caption(
             "Explicación generada con "
-            f"{st.session_state.get('rr_ia_modelo', 'Gemini')}. "
+            f"{st.session_state.get('rr_ia_modelo', 'IA')}. "
             "Verifica la interpretación antes de aplicarla "
             "a decisiones operacionales."
         )

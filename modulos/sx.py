@@ -16,24 +16,63 @@ from openpyxl.utils import get_column_letter
 # Instrucciones comunes para las explicaciones de las calculadoras SX.
 # Se añaden a los datos específicos de cada etapa sin alterar los cálculos.
 INSTRUCCIONES_IA_SX = (
-    "\n\nFORMATO OBLIGATORIO DE RESPUESTA (usa estos títulos exactos):\n"
-    "## 1. Resultados\n"
-    "## 2. Explicación metalúrgica\n"
-    "## 3. Análisis técnico\n"
-    "## 4. Recomendaciones\n\n"
-    "En Resultados, presenta los valores entregados y sus unidades, "
-    "sin inventar mediciones ni modificar los números. "
-    "En Explicación metalúrgica, explica las ecuaciones, las corrientes "
-    "y la transferencia de cobre propias de esta etapa. "
-    "En Análisis técnico, interpreta los datos, los supuestos y las "
-    "limitaciones, distinguiendo cálculos teóricos de mediciones reales. "
-    "En Recomendaciones, propone verificaciones pertinentes a los datos, "
-    "sin afirmar condiciones operacionales no proporcionadas. "
-    "Mantén exactamente dos decimales para los resultados numéricos. "
-    "No confundas masas con flujos másicos, ni relaciones de fases con "
-    "eficiencia o recuperación de cobre. No añadas secciones adicionales "
-    "ni advertencias sobre dilución de ácido cuando no corresponden."
+    "\n\nUsa exclusivamente FA/FO y FO/FA (inversa). Distingue masa de flujo másico, "
+    "datos ingresados de mediciones y cierre algebraico de validación experimental."
 )
+
+
+INSTRUCCIONES_IA_SX_VISIBLES = '\n\nRedacta exclusivamente el informe final en español técnico natural, con cuatro apartados: Resultados, Explicación metalúrgica, Análisis técnico y Recomendaciones. Extensión orientativa 300–450 palabras; evita repetir cifras, conclusiones o recomendaciones. No reproduzcas instrucciones, metadatos, KPI, nombres internos, referencias al envío de datos ni frases como «se repite exactamente». Usa nombres completos de corrientes y concentraciones; FA/FO y FO/FA son las únicas razones de fases permitidas. Presenta números con coma decimal y dos decimales, sin cero negativo. Conserva precisión completa para verificar internamente; no publiques cifras auxiliares sin redondear ni conviertas valores previamente redondeados. Para comprobaciones con mL, calcula masa en g como concentración en g/L por volumen en mL dividido por 1000; no requiere densidad. Distingue volumen de caudal, masa de flujo másico y datos ingresados de mediciones independientes. El cierre algebraico impuesto por el despeje no demuestra equilibrio, cinética ni validez experimental. Identifica la incógnita calculada. No atribuyas causas, probabilidades, saturación, arrastre mínimo ni equilibrio alcanzado sin evidencia. Prioriza acciones de comprobación por utilidad y facilidad, no causas por probabilidad. Si no hay anomalía, no inventes una. Diferencia equilibrio (composición, acidez, extractante, temperatura) de cinética (contacto, agitación, tamaño de gotas) y separación física. Usa «arrastre», «transferencia», «complejación» y «reextracción», no entrainment, entrenamiento ni stripping. Si incluyes fórmulas, usa delimitadores $ o $$ compatibles con Streamlit, comandos KaTeX simples y subíndices definidos; nunca variables de código ni LaTeX fuera de delimitadores. En texto usa Cu²⁺, H⁺ y H₂SO₄. En ecuaciones con decimales usa coma protegida {,}. Recomienda solo acciones pertinentes, con causa posible, variable, efecto condicionado y comprobación; no inventes tolerancias ni óptimos. Si propones ensayo comparativo, especifica variable independiente real, respuesta medida, controles y criterio; la identificación de muestras es un control, no variable independiente. Una repetición diagnóstica no requiere variar factores. No confundas pesar una solución con medir su masa de cobre. No fuerces datos a cumplir el modelo ni presentes una coincidencia posterior como prueba de la causa original.'
+
+IA_SX_FAFO = '\n\nFA/FO — instrucciones específicas prioritarias sobre extensión y recomendaciones generales: redacta cuatro apartados breves, 120–200 palabras en total. Resultados: identifica una sola vez volumen total y FA/FO ingresados, volúmenes calculados, porcentajes y FO/FA recíproca. Explicación metalúrgica: describe exclusivamente la distribución volumétrica en extracción por solventes, que es un proceso líquido-líquido, nunca sólido-líquido. Indica qué fase predomina y que, a volumen total fijo, aumentar FA/FO aumenta el volumen acuoso y reduce el orgánico. No desarrolles capacidad de carga, equilibrio químico, densidad, viscosidad, cinética, saturación, arrastre ni continuidad de fases: no son resultados de esta calculadora. No afirmes que la razón no altera las concentraciones de equilibrio; la razón puede afectar la distribución de equilibrio sin cambiar por sí sola la constante de equilibrio. Si mencionas disponibilidad de cobre, condiciona expresamente a concentración inicial acuosa constante y no nula; preferiblemente omite este tema. Análisis técnico: verifica suma de volúmenes, porcentajes y razón; aclara que la coherencia algebraica no es una validación experimental y que la razón sola no determina el porcentaje de extracción ni la transferencia de cobre. No inventes riesgos ni anomalías. Recomendaciones: máximo dos acciones pertinentes: medir los volúmenes con material volumétrico adecuado y, únicamente si se desea evaluar extracción, medir concentraciones totales de cobre en g/L y volúmenes en mL o L antes y después del contacto. La masa de cobre en g se obtiene multiplicando concentración en g/L por volumen en L. No propongas centrifugación, coalescentes, gravimetría, ensayos comparativos ni optimización salvo solicitud explícita. No uses masa por unidad de tiempo como criterio. No añadas conclusión separada ni repitas resultados. No introduzcas otras razones de fases. Usa español técnico, coma decimal y dos decimales.'
+IA_SX_EXTRACCION = '\n\nExtracción: PLS y orgánico descargado son entradas; refino y orgánico cargado son salidas. El cobre neto transferido es la pérdida de cobre del PLS, igual a la ganancia orgánica en el modelo. El porcentaje se refiere al cobre inicial del PLS, no al cobre total del orgánico cargado ni al circuito global. Si el cobre inicial es cero, la recuperación es indefinida. Con volúmenes constantes, refino inferior, igual o superior al PLS indica respectivamente extracción neta, ausencia de transferencia neta o transferencia inversa. A diferencia de concentraciones acuosas fija, aumentar FA/FO aumenta el incremento de concentración orgánica; no predice recuperación real. Para extractantes ácidos, si resulta pertinente, presenta la reacción genérica exactamente como $$\\mathrm{Cu^{2+}_{(ac)}+2RH_{(org)}\\rightleftharpoons R_2Cu_{(org)}+2H^+_{(ac)}}$$. No asumas identidad del extractante. Menor acidez acuosa puede favorecer extracción en condiciones comparables; no afirmes equilibrio ni ausencia de saturación sin datos. El refino no es producto de reextracción. En ensayos compara porcentajes y masas transferidas a partir de análisis independientes de ambas fases, con composiciones iniciales y condiciones de contacto controladas.'
+IA_SX_REEXTRACCION = '\n\nReextracción: orgánico cargado y electrolito pobre son entradas; orgánico descargado y electrolito rico son salidas. El porcentaje se refiere al cobre inicial del orgánico cargado, no a recuperación global ni enriquecimiento relativo del electrolito. Si el cobre inicial orgánico es cero, el porcentaje es indefinido. Con volúmenes constantes, una disminución, igualdad o aumento de concentración orgánica indica respectivamente reextracción neta, ausencia de transferencia neta o transferencia inversa. Para extractantes ácidos, mayor actividad de H⁺ suele favorecer reextracción; menor actividad inicial de cobre acuoso suele favorecerla también, manteniendo lo demás constante. No clasifiques una concentración como baja o alta sin referencia. Si incluyes reacción, usa $$\\mathrm{R_2Cu_{(org)}+2H^+_{(ac)}\\rightleftharpoons Cu^{2+}_{(ac)}+2RH_{(org)}}$$. A diferencia de concentraciones orgánicas fija, el incremento de concentración acuosa es esa diferencia dividida por FA/FO; aumentar FA/FO reduce ese incremento, no necesariamente la recuperación real. Una razón positiva no invierte por sí sola el signo algebraico con concentraciones fijas. No diagnostiques acidez insuficiente ni degradación sin datos. El cobre acuoso es cobre disuelto, no cobre metálico. Si propones ensayo de acidez, controla composiciones iniciales, razón de fases, temperatura, agitación y contacto; mide cobre en ambas fases y acidez, compara masa y porcentaje válido.'
+
+
+def diagnostico_sx(prefijo, calculadora, motivo, objetivo, fa, fo, unidad, originales, candidato):
+    firma = ("sx_ia_v3", motivo, objetivo, fa, fo, unidad, tuple(originales.items()), candidato)
+    clave = prefijo + "_diagnostico"
+    if st.session_state.get(clave + "_firma") != firma:
+        st.session_state[clave + "_firma"] = firma
+        st.session_state.pop(clave + "_respuesta", None)
+        st.session_state.pop(clave + "_modelo", None)
+    st.warning("Balance inválido: los resultados de las tablas no representan un ensayo válido.")
+    if st.button("🤖 Diagnosticar inconsistencia con IA", key=clave, use_container_width=True):
+        try:
+            from modulos.asistente import obtener_api_key, generar_respuesta
+            etapa = IA_SX_EXTRACCION if calculadora == "sx_extraccion" else IA_SX_REEXTRACCION
+            prompt = (
+                f"Diagnóstico SX: {motivo}. Estado: operación rechazada por el modelo.\n"
+                f"Incógnita: {objetivo}. FA: {fa!r} {unidad}; FO: {fo!r} {unidad}.\n"
+                + "Concentraciones ingresadas de cobre (g/L): "
+                + "; ".join(f"{n}: {v!r}" for n, v in originales.items() if v is not None)
+                + f"\nValor algebraico de referencia rechazado: {candidato!r} g/L. "
+                + "El porcentaje de recuperación se omite intencionalmente por rechazo; no es un dato faltante. "
+                  "Explica que no corresponde informar un porcentaje válido. No uses ceros de interfaz. "
+                  "Reconstruye el balance con los datos originales e identifica la corriente calculada; "
+                  "si el motivo es incompatibilidad de balance, el candidato corresponde a una comprobación del balance y no necesariamente a la incógnita. "
+                  "Distingue concentración negativa (no física) de transferencia inversa (posible físicamente, pero fuera del modelo operativo). "
+                  "Si procede, cuantifica la magnitud y dirección inversa de cobre sin presentarla como resultado operativo válido. "
+                  "No atribuyas la anomalía a un fallo de la calculadora sin evidencia. "
+                  "Recomienda comprobar trazabilidad, análisis de cobre y volúmenes reales antes de modificar condiciones. "
+                  "No trates el sentido esperado como prueba suficiente de validez experimental."
+                + INSTRUCCIONES_IA_SX_VISIBLES + etapa
+            )
+            api_key = obtener_api_key()
+            if not api_key:
+                raise ValueError("Configuración incompleta")
+            indicador = st.empty()
+            try:
+                respuesta, modelo = generar_respuesta(api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador, tipo_asistente="calculadora", calculadora=calculadora)
+            finally:
+                indicador.empty()
+            if respuesta:
+                st.session_state[clave + "_respuesta"] = respuesta
+                st.session_state[clave + "_modelo"] = modelo
+        except Exception:
+            st.error("No se pudo generar el diagnóstico con IA. Revisa la configuración o intenta nuevamente.")
+    if st.session_state.get(clave + "_respuesta"):
+        st.markdown(st.session_state[clave + "_respuesta"])
+        st.caption(f"Modelo utilizado: {st.session_state.get(clave + '_modelo', '')}")
 
 
 def descargar_tabla_excel(datos, nombre_archivo, clave):
@@ -122,10 +161,17 @@ def convertir_resultado_extraccion(valor_kg, unidad, modo_laboratorio=False):
     return convertir_flujo_masico(valor_kg, unidad)
 
 
+def formato_sx(valor, especificacion=".2f"):
+    texto = format(valor, especificacion)
+    if texto.startswith("-") and float(texto.replace(",", "")) == 0:
+        return texto[1:]
+    return texto
+
+
 def formato_numero(valor, decimales=2):
     """Formato numérico con separador de miles."""
 
-    return f"{valor:,.{decimales}f}"
+    return formato_sx(valor, f",.{decimales}f")
 
 
 def balance_extraccion(
@@ -753,7 +799,7 @@ def mostrar_calculadora_fa_fo():
         st.markdown(
             tarjeta_resultado(
                 "Volumen de Fase Acuosa (FA)",
-                f"{va:.2f}",
+                f"{formato_sx(va, '.2f')}",
                 unidad,
                 "#3b82f6"
             ),
@@ -765,7 +811,7 @@ def mostrar_calculadora_fa_fo():
         st.markdown(
             tarjeta_resultado(
                 "Volumen de Fase Orgánica (FO)",
-                f"{vo:.2f}",
+                f"{formato_sx(vo, '.2f')}",
                 unidad,
                 "#10b981"
             ),
@@ -773,11 +819,11 @@ def mostrar_calculadora_fa_fo():
         )
 
     st.success(
-        f"Para preparar {volumen_total:.2f} {unidad} "
+        f"Para preparar {formato_sx(volumen_total, '.2f')} {unidad} "
         f"de mezcla con una razón FA/FO de "
-        f"{razon_fa_fo:.2f}, se requieren "
-        f"{va:.2f} {unidad} de fase acuosa "
-        f"y {vo:.2f} {unidad} de fase orgánica."
+        f"{formato_sx(razon_fa_fo, '.2f')}, se requieren "
+        f"{formato_sx(va, '.2f')} {unidad} de fase acuosa "
+        f"y {formato_sx(vo, '.2f')} {unidad} de fase orgánica."
     )
 
     # --------------------------------------------------------
@@ -810,8 +856,8 @@ def mostrar_calculadora_fa_fo():
 
     st.dataframe(
         tabla_fases.style.format({
-            f"Volumen [{unidad}]": "{:.2f}",
-            "Porcentaje [%]": "{:.2f}"
+            f"Volumen [{unidad}]": lambda v: formato_sx(v),
+            "Porcentaje [%]": lambda v: formato_sx(v)
         }),
         use_container_width=True,
         hide_index=True
@@ -840,7 +886,7 @@ def mostrar_calculadora_fa_fo():
     )
 
     datos_validos_ia = volumen_total > 0 and razon_fa_fo > 0
-    firma_ia = (volumen_total, unidad, razon_fa_fo)
+    firma_ia = ("sx_fafo_ia_v5", volumen_total, unidad, razon_fa_fo)
 
     if st.session_state.get("sx_fafo_ia_firma") != firma_ia:
         st.session_state["sx_fafo_ia_firma"] = firma_ia
@@ -861,51 +907,26 @@ def mostrar_calculadora_fa_fo():
             )
 
             prompt = (
-                "Actúa como asistente académico especializado en "
-                "hidrometalurgia y extracción por solventes (SX). "
-                "Interpreta los siguientes resultados de una calculadora "
-                "de razón volumétrica FA/FO. Responde en español claro, "
-                "con rigor técnico y sin inventar datos.\n\n"
-                f"Volumen total: {volumen_total:.2f} {unidad}\n"
-                f"Razón FA/FO: {razon_fa_fo:.2f}\n"
-                f"Volumen acuoso (FA): {va:.2f} {unidad}\n"
-                f"Volumen orgánico (FO): {vo:.2f} {unidad}\n"
-                f"Porcentaje acuoso: {porcentaje_a:.2f} %\n"
-                f"Porcentaje orgánico: {porcentaje_o:.2f} %\n\n"
-                "Explica el significado físico de la razón FA/FO, "
-                "cómo se distribuye el volumen entre fases y qué "
-                "implicaciones operacionales puede tener en un ensayo SX. "
-                "Aclara que esta razón por sí sola no permite calcular "
-                "la recuperación de cobre ni el equilibrio de extracción. "
-                "No cambies los resultados calculados."
+                'Calculadora SX: distribución volumétrica de fases a partir de FA/FO y volumen total ingresados.\n'
+                f"Volumen total ingresado: {formato_sx(volumen_total, '.2f')} {unidad}\n"
+                f"Razón FA/FO ingresada: {formato_sx(razon_fa_fo, '.2f')}\n"
+                f"Volumen acuoso (FA) calculado: {formato_sx(va, '.2f')} {unidad}\n"
+                f"Volumen orgánico (FO) calculado: {formato_sx(vo, '.2f')} {unidad}\n"
+                f"Porcentaje acuoso: {formato_sx(porcentaje_a, '.2f')} %\n"
+                f"Porcentaje orgánico: {formato_sx(porcentaje_o, '.2f')} %\n\n"
             )
 
-            prompt += INSTRUCCIONES_IA_SX
-            prompt += (
-                "\n\nCRITERIOS ESPECÍFICOS PARA FA/FO:\n"
-                "En 1. Resultados, presenta el volumen total, la razón FA/FO, "
-                "los volúmenes de cada fase y sus porcentajes, con las unidades recibidas. "
-                "En 2. Explicación metalúrgica, explica FA/FO = Va/Vo, la distribución "
-                "volumétrica y el papel de ambas fases en la extracción por solventes. "
-                "En 3. Análisis técnico, interpreta si predomina la fase acuosa u orgánica "
-                "según los valores y comenta que se supone aditividad de volúmenes, "
-                "sin pérdidas, contracción ni arrastres. Distingue esta razón volumétrica "
-                "de los caudales reales y del rendimiento de extracción; no deduzcas "
-                "recuperación, capacidad de carga, equilibrio ni separación de fases "
-                "sin datos adicionales. En 4. Recomendaciones, sugiere comprobaciones "
-                "de volúmenes, medición y homogeneidad de la preparación, y evaluación "
-                "experimental de la separación cuando corresponda. "
-                "No supongas tiempos de mezcla, pH, composición del orgánico ni concentraciones "
-                "de cobre no proporcionadas. Mantén un lenguaje técnico conciso y preciso."
-            )
+            prompt += f'\nDatos de precisión completa para comprobación: total={volumen_total!r}; FA={va!r}; FO={vo!r}; FA/FO={razon_fa_fo!r}; porcentaje FA={porcentaje_a!r}; porcentaje FO={porcentaje_o!r}. Unidad de volumen: {unidad}.'
+            prompt += INSTRUCCIONES_IA_SX_VISIBLES
+            prompt += IA_SX_FAFO
 
             api_key = obtener_api_key()
             if not api_key:
-                raise ValueError("No se encontró la clave API de Gemini.")
+                raise ValueError("No se encontró una clave API de IA configurada.")
             indicador_ia = st.empty()
             try:
                 respuesta, modelo = generar_respuesta(
-                    api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora"
+                    api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora", calculadora="fa_fo"
                 )
             finally:
                 indicador_ia.empty()
@@ -914,14 +935,8 @@ def mostrar_calculadora_fa_fo():
 
             st.session_state["sx_fafo_ia_respuesta"] = respuesta
             st.session_state["sx_fafo_ia_modelo"] = modelo
-        except Exception as error:
-            try:
-                mensaje = interpretar_error(error)
-            except Exception:
-                mensaje = str(error)
-            st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-            with st.expander("Ver detalles técnicos del error"):
-                st.code(f"{type(error).__name__}: {error}")
+        except Exception:
+            st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
 
     if not datos_validos_ia:
         st.info(
@@ -960,7 +975,8 @@ def mostrar_sx():
             "Extracción",
             "Re-extracción"
         ],
-        horizontal=True
+        horizontal=True,
+        key="sx_submodulo"
     )
 
     st.markdown("---")
@@ -1169,12 +1185,12 @@ def mostrar_sx():
             with fa_col:
                 st.metric(
                     f"Fase acuosa (FA) [{unidad_volumen}]",
-                    f"{pls_flow:,.2f}"
+                    f"{formato_sx(pls_flow, ',.2f')}"
                 )
             with fo_col:
                 st.metric(
                     f"Fase orgánica (FO) [{unidad_volumen}]",
-                    f"{org_flow:,.2f}"
+                    f"{formato_sx(org_flow, ',.2f')}"
                 )
             st.caption(
                 "Los valores calculados se utilizan automáticamente "
@@ -1190,8 +1206,12 @@ def mostrar_sx():
             org_flow = org_flow / factor_volumen
 
         # Mostrar los apartados aun cuando falten datos de entrada.
-        def mostrar_apartados_sin_datos():
-            st.info(
+        def mostrar_apartados_sin_datos(motivo=None, candidato=None):
+            st.session_state.pop("sx_ex_ia_firma", None)
+            st.session_state.pop("sx_ex_ia_respuesta", None)
+            st.session_state.pop("sx_ex_ia_modelo", None)
+            if motivo is None:
+                st.info(
                 "Ingresa caudales o volúmenes mayores que cero para "
                 "habilitar los cálculos. Los apartados permanecen visibles."
             )
@@ -1236,7 +1256,7 @@ def mostrar_sx():
             with col_c:
                 st.metric("Cobre Transferido", f"0.00 {unidad_masa}")
             with col_d:
-                st.metric("Relación A/O", "0.00")
+                st.metric("Relación FA/FO", "0.00")
             st.markdown("---")
             st.markdown("### 4. Cálculo de Masa de Cobre Transportada")
             st.markdown(
@@ -1260,9 +1280,9 @@ def mostrar_sx():
             ])
             st.dataframe(
                 tabla_vacia.style.format({
-                    nombre_caudal: "{:,.2f}",
-                    "Cu [g/L]": "{:,.2f}",
-                    f"Masa Cu [{unidad_masa}]": "{:,.2f}"
+                    nombre_caudal: lambda v: formato_sx(v, ",.2f"),
+                    "Cu [g/L]": lambda v: formato_sx(v, ",.2f"),
+                    f"Masa Cu [{unidad_masa}]": lambda v: formato_sx(v, ",.2f")
                 }),
                 hide_index=True,
                 use_container_width=True
@@ -1289,7 +1309,7 @@ def mostrar_sx():
                         0.0, 0.0, 0.0, 0.0
                     ]
                 }).style.format({
-                    f"Cu [{'g' if modo_laboratorio else 't/h'}]": "{:,.2f}"
+                    f"Cu [{'g' if modo_laboratorio else 't/h'}]": lambda v: formato_sx(v, ",.2f")
                 }),
                 hide_index=True,
                 use_container_width=True
@@ -1302,13 +1322,19 @@ def mostrar_sx():
                 "Solicita al asistente metalúrgico una interpretación "
                 "del balance de cobre y de las concentraciones de las corrientes SX."
             )
-            st.button(
-                "🤖 Explicar resultado con IA",
-                key="sx_ex_boton_explicar_ia",
-                use_container_width=True,
-                disabled=True,
-                help="Ingresa datos válidos para habilitar la explicación."
-            )
+            if motivo:
+                diagnostico_sx("sx_ex", "sx_extraccion", motivo, corriente_a_calcular,
+                               pls_flow * (factor_volumen if modo_laboratorio else 1),
+                               org_flow * (factor_volumen if modo_laboratorio else 1), unidad_volumen,
+                               originales_ex, candidato)
+            else:
+                st.button(
+                    "🤖 Explicar resultado con IA",
+                    key="sx_ex_boton_explicar_ia",
+                    use_container_width=True,
+                    disabled=True,
+                    help="Ingresa datos válidos para habilitar la explicación."
+                )
 
         # Despeje de la concentración desconocida a partir del balance
         # de cobre, manteniendo las concentraciones en g/L.
@@ -1316,6 +1342,7 @@ def mostrar_sx():
             mostrar_apartados_sin_datos()
             return
 
+        originales_ex = {"PLS": cu_pls, "Refino": cu_raff, "Orgánico descargado": cu_org_desc, "Orgánico cargado": cu_org_cargado_ingresado}
         if corriente_a_calcular == "PLS":
             cu_pls = cu_raff + (org_flow / pls_flow) * (
                 cu_org_cargado_ingresado - cu_org_desc
@@ -1334,7 +1361,7 @@ def mostrar_sx():
                 "El balance produce una concentración negativa. "
                 "Revisa las concentraciones y los caudales ingresados."
             )
-            mostrar_apartados_sin_datos()
+            mostrar_apartados_sin_datos('Concentración negativa', {"PLS": cu_pls, "Refino": cu_raff, "Orgánico descargado": cu_org_desc}[corriente_a_calcular])
             return
 
         if corriente_a_calcular != "Orgánico cargado":
@@ -1343,7 +1370,7 @@ def mostrar_sx():
             )
             if abs(cu_org_cargado_calculado - cu_org_cargado_ingresado) > 1e-8:
                 st.error("Las concentraciones no cumplen el balance de cobre.")
-                mostrar_apartados_sin_datos()
+                mostrar_apartados_sin_datos('Incompatibilidad de balance', cu_org_cargado_calculado)
                 return
 
         concentraciones_sx = {
@@ -1374,12 +1401,12 @@ def mostrar_sx():
 
         st.metric(
             f"Concentración Cu calculada en {corriente_a_calcular}",
-            f"{concentraciones_sx[corriente_a_calcular]:,.2f} g/L"
+            f"{formato_sx(concentraciones_sx[corriente_a_calcular], ',.2f')} g/L"
         )
 
         if concentraciones_sx["Orgánico cargado"] < -1e-9:
             st.error("El balance produce una concentración negativa en el orgánico cargado.")
-            mostrar_apartados_sin_datos()
+            mostrar_apartados_sin_datos('Concentración negativa en orgánico cargado', concentraciones_sx[corriente_a_calcular])
             return
 
         if cu_raff > cu_pls:
@@ -1390,7 +1417,7 @@ def mostrar_sx():
                 "modelo de extracción."
             )
 
-            mostrar_apartados_sin_datos()
+            mostrar_apartados_sin_datos('Refino superior al PLS', concentraciones_sx[corriente_a_calcular])
             return
 
         # ====================================================
@@ -1505,7 +1532,7 @@ def mostrar_sx():
             st.markdown(
                 tarjeta_resultado(
                     f"Cobre en {corriente_a_calcular}",
-                    f"{concentraciones_sx[corriente_a_calcular]:.2f}",
+                    f"{formato_sx(concentraciones_sx[corriente_a_calcular], '.2f')}",
                     "g/L",
                     "#3b82f6"
                 ),
@@ -1517,7 +1544,7 @@ def mostrar_sx():
             st.markdown(
                 tarjeta_resultado(
                     "Recuperación de Extracción",
-                    f"{resultados['recuperacion']:.2f}",
+                    (f"{resultados['recuperacion']:.2f}" if cu_pls > 0 else "Indefinida"),
                     "%",
                     "#10b981"
                 ),
@@ -1535,19 +1562,19 @@ def mostrar_sx():
 
             st.metric(
                 "Cobre Transferido",
-                f"{masa_transferida_unidad:,.2f} "
+                f"{formato_sx(masa_transferida_unidad, ',.2f')} "
                 f"{unidad_masa}"
             )
 
         # ====================================================
-        # CORRECCIÓN 1: RELACIÓN A/O
+        # CORRECCIÓN 1: RELACIÓN FA/FO
         # ====================================================
 
         with r4:
 
             st.metric(
-                "Relación A/O",
-                f"{pls_flow / org_flow:.2f}"
+                "Relación FA/FO",
+                f"{formato_sx(pls_flow / org_flow, '.2f')}"
             )
 
         # ====================================================
@@ -1612,9 +1639,9 @@ def mostrar_sx():
 
         st.dataframe(
             tabla_masa.style.format({
-                f"{'Volumen' if modo_laboratorio else 'Caudal'} [{unidad_volumen}]": "{:,.2f}",
-                "Cu [g/L]": "{:,.2f}",
-                f"Masa Cu [{unidad_masa}]": "{:,.2f}"
+                f"{'Volumen' if modo_laboratorio else 'Caudal'} [{unidad_volumen}]": lambda v: formato_sx(v, ",.2f"),
+                "Cu [g/L]": lambda v: formato_sx(v, ",.2f"),
+                f"Masa Cu [{unidad_masa}]": lambda v: formato_sx(v, ",.2f")
             }),
             hide_index=True,
             use_container_width=True
@@ -1668,7 +1695,7 @@ def mostrar_sx():
 
             st.metric(
                 "Cobre Total de Entrada",
-                f"{masa_entrada_unidad:,.2f} "
+                f"{formato_sx(masa_entrada_unidad, ',.2f')} "
                 f"{unidad_masa}"
             )
 
@@ -1676,7 +1703,7 @@ def mostrar_sx():
 
             st.metric(
                 "Cobre Total de Salida",
-                f"{masa_salida_unidad:,.2f} "
+                f"{formato_sx(masa_salida_unidad, ',.2f')} "
                 f"{unidad_masa}"
             )
 
@@ -1691,7 +1718,7 @@ def mostrar_sx():
 
         st.metric(
             "Diferencia del Balance",
-            f"{diferencia_unidad:,.2f} "
+            f"{formato_sx(diferencia_unidad, ',.2f')} "
             f"{unidad_masa}"
         )
 
@@ -1786,8 +1813,9 @@ def mostrar_sx():
             "del balance de cobre y de las concentraciones de las corrientes SX."
         )
 
+        st.session_state.pop("sx_ex_diagnostico_firma", None)
         firma_ia_ex = (
-            modo_calculo, unidad_volumen, corriente_a_calcular,
+            "sx_ia_v3", modo_calculo, unidad_volumen, corriente_a_calcular,
             round(pls_flow, 12), round(org_flow, 12),
             round(cu_pls, 12), round(cu_raff, 12),
             round(cu_org_desc, 12), round(cu_org_cargado, 12),
@@ -1811,64 +1839,33 @@ def mostrar_sx():
                 )
 
                 prompt = (
-                    "Actúa como asistente académico especializado en "
-                    "hidrometalurgia y extracción por solventes (SX). "
-                    "Interpreta los resultados siguientes en español, con rigor "
-                    "técnico y sin inventar datos. No cambies los cálculos.\n\n"
+                    'Calculadora SX: extracción de cobre.\n'
                     f"Corriente cuya concentración se calculó: {corriente_a_calcular}\n"
                     f"{'Volumen' if modo_laboratorio else 'Caudal'} de fase acuosa: "
-                    f"{pls_flow * factor_volumen if modo_laboratorio else pls_flow:.2f} {unidad_volumen}\n"
+                    f"{formato_sx(pls_flow * factor_volumen if modo_laboratorio else pls_flow, '.2f')} {unidad_volumen}\n"
                     f"{'Volumen' if modo_laboratorio else 'Caudal'} de fase orgánica: "
-                    f"{org_flow * factor_volumen if modo_laboratorio else org_flow:.2f} {unidad_volumen}\n"
-                    f"Concentración Cu en PLS: {cu_pls:.2f} g/L\n"
-                    f"Concentración Cu en refino: {cu_raff:.2f} g/L\n"
-                    f"Concentración Cu en orgánico descargado: {cu_org_desc:.2f} g/L\n"
-                    f"Concentración Cu en orgánico cargado: {cu_org_cargado:.2f} g/L\n"
-                    f"Cobre total de entrada: {masa_entrada_unidad:.2f} {unidad_masa}\n"
-                    f"Cobre total de salida: {masa_salida_unidad:.2f} {unidad_masa}\n"
-                    f"Diferencia del balance: {diferencia_unidad:.2f} {unidad_masa}\n"
-                    f"Recuperación de extracción calculada: {resultados['recuperacion']:.2f} %\n"
-                    f"Cobre transferido: {masa_transferida_unidad:.2f} {unidad_masa}\n"
-                    f"Relación A/O: {pls_flow / org_flow:.2f}\n\n"
-                    "Explica el balance de cobre, la corriente calculada, "
-                    "el significado de las concentraciones y los supuestos "
-                    "del modelo. Interpreta las magnitudes usando las unidades "
-                    "proporcionadas y no infieras recuperaciones experimentales no medidas."
+                    f"{formato_sx(org_flow * factor_volumen if modo_laboratorio else org_flow, '.2f')} {unidad_volumen}\n"
+                    f"Concentración Cu en PLS: {formato_sx(cu_pls, '.2f')} g/L\n"
+                    f"Concentración Cu en refino: {formato_sx(cu_raff, '.2f')} g/L\n"
+                    f"Concentración Cu en orgánico descargado: {formato_sx(cu_org_desc, '.2f')} g/L\n"
+                    f"Concentración Cu en orgánico cargado: {formato_sx(cu_org_cargado, '.2f')} g/L\n"
+                    f"Cobre total de entrada: {formato_sx(masa_entrada_unidad, '.2f')} {unidad_masa}\n"
+                    f"Cobre total de salida: {formato_sx(masa_salida_unidad, '.2f')} {unidad_masa}\n"
+                    f"Diferencia del balance: {formato_sx(diferencia_unidad, '.2f')} {unidad_masa}\n" +
+                    (f"Recuperación de extracción calculada: {resultados['recuperacion']:.2f} %\n" if cu_pls > 0 else "Recuperación indefinida: Cu inicial del PLS no positivo.\n") +
+                    f"Cobre transferido: {formato_sx(masa_transferida_unidad, '.2f')} {unidad_masa}\n"
+                    f"Relación FA/FO: {formato_sx(pls_flow / org_flow, '.2f')}\n\n"
                 )
-                prompt += INSTRUCCIONES_IA_SX
-                prompt += (
-                    "\n\nCRITERIOS ESPECÍFICOS PARA EXTRACCIÓN SX:\n"
-                    "No menciones modos de cálculo, modalidades alternativas ni funciones ocultas. "
-                    "En 1. Resultados, organiza los volúmenes de las fases, las cuatro "
-                    "concentraciones de Cu, la concentración despejada, las masas de entrada "
-                    "y salida y la diferencia del balance con sus unidades. Incluye "
-                    "obligatoriamente la recuperación de extracción calculada, el cobre "
-                    "transferido y la relación A/O que se entregan expresamente arriba. "
-                    "No afirmes que estos indicadores faltan ni los recalcules; "
-                    "distingue la recuperación calculada del modelo de una medición experimental. "
-                    "En 2. Explicación metalúrgica, explica la transferencia de Cu desde "
-                    "el PLS al orgánico mediante el extractante y la generación de refino; "
-                    "distingue las corrientes de entrada y salida y describe el balance "
-                    "de Cu como conservación de masa. "
-                    "En 3. Análisis técnico, interpreta las diferencias entre Cu del PLS "
-                    "y del refino y entre orgánico descargado y cargado; comenta el cierre "
-                    "del balance como consecuencia del modelo y la hipótesis de volúmenes "
-                    "constantes por fase. No afirmes equilibrio químico, selectividad, "
-                    "cinética, extracción real medida ni eficiencia operacional a partir "
-                    "del mero cierre matemático. Respeta que en modo laboratorio se usan "
-                    "masas en g o kg y volúmenes en mL o L, NO flujos por hora. "
-                    "En 4. Recomendaciones, propone verificar concentraciones analíticas, "
-                    "volúmenes, muestreo de ambas fases y consistencia del balance, "
-                    "sin imponer condiciones no entregadas. Evita confundir la relación "
-                    "A/O con la recuperación de cobre."
-                )
+                prompt += f'\nDatos de precisión completa: fase acuosa={pls_flow * factor_volumen if modo_laboratorio else pls_flow!r}; fase orgánica={org_flow * factor_volumen if modo_laboratorio else org_flow!r} {unidad_volumen}; PLS={cu_pls!r}; refino={cu_raff!r}; orgánico descargado={cu_org_desc!r}; orgánico cargado={cu_org_cargado!r} g/L; entrada={masa_entrada_unidad!r}; salida={masa_salida_unidad!r}; transferido={masa_transferida_unidad!r} {unidad_masa}.'
+                prompt += INSTRUCCIONES_IA_SX_VISIBLES
+                prompt += IA_SX_EXTRACCION
                 api_key = obtener_api_key()
                 if not api_key:
-                    raise ValueError("No se encontró la clave API de Gemini.")
+                    raise ValueError("No se encontró una clave API de IA configurada.")
                 indicador_ia = st.empty()
                 try:
                     respuesta, modelo = generar_respuesta(
-                        api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora"
+                        api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora", calculadora="sx_extraccion"
                     )
                 finally:
                     indicador_ia.empty()
@@ -1876,14 +1873,8 @@ def mostrar_sx():
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_ex_ia_respuesta"] = respuesta
                 st.session_state["sx_ex_ia_modelo"] = modelo
-            except Exception as error:
-                try:
-                    mensaje = interpretar_error(error)
-                except Exception:
-                    mensaje = str(error)
-                st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-                with st.expander("Ver detalles técnicos del error"):
-                    st.code(f"{type(error).__name__}: {error}")
+            except Exception:
+                st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
 
         if st.session_state.get("sx_ex_ia_respuesta"):
             st.markdown("#### 🤖 Interpretación del asistente")
@@ -2011,8 +2002,8 @@ def mostrar_sx():
         if forma_ingreso_fases == "Calcular ambas desde el total":
             st.markdown("**Fases calculadas automáticamente**")
             fa, fo = st.columns(2)
-            fa.metric(f"Fase acuosa (FA) [{unidad_volumen}]", f"{flujo_acuoso_ingresado:,.2f}")
-            fo.metric(f"Fase orgánica (FO) [{unidad_volumen}]", f"{flujo_organico_ingresado:,.2f}")
+            fa.metric(f"Fase acuosa (FA) [{unidad_volumen}]", f"{formato_sx(flujo_acuoso_ingresado, ',.2f')}")
+            fo.metric(f"Fase orgánica (FO) [{unidad_volumen}]", f"{formato_sx(flujo_organico_ingresado, ',.2f')}")
 
         factor_volumen = (
             1_000_000.0 if unidad_volumen == "mL" else 1000.0
@@ -2020,6 +2011,9 @@ def mostrar_sx():
         q_a = flujo_acuoso_ingresado / factor_volumen
         q_o = flujo_organico_ingresado / factor_volumen
         datos_validos = q_a > 0 and q_o > 0
+        originales_re = concentraciones.copy()
+        motivo_re = None
+        candidato_re = None
 
         # Balance: Qorg*Corg,carg + Qa*Cep = Qorg*Corg,desc + Qa*Cer.
         # Los valores iniciales se muestran sin ocultar ningún apartado.
@@ -2042,9 +2036,13 @@ def mostrar_sx():
             })
             if any(v < -1e-9 for v in concentraciones.values()):
                 st.error("El balance produce una concentración negativa. Revisa los datos ingresados.")
+                motivo_re = "Concentración negativa"
+                candidato_re = concentraciones[corriente_a_calcular]
                 datos_validos = False
             elif cd > cc + 1e-9 or cr + 1e-9 < cp:
                 st.error("Los datos no corresponden a una transferencia de cobre desde el orgánico al electrolito.")
+                motivo_re = "Transferencia contraria al modelo de re-extracción"
+                candidato_re = concentraciones[corriente_a_calcular]
                 datos_validos = False
             else:
                 with campos_calculados[corriente_a_calcular].container():
@@ -2070,7 +2068,7 @@ def mostrar_sx():
         if datos_validos:
             st.metric(
                 f"Concentración Cu calculada en {corriente_a_calcular}",
-                f"{concentraciones[corriente_a_calcular]:,.2f} g/L"
+                f"{formato_sx(concentraciones[corriente_a_calcular], ',.2f')} g/L"
             )
 
         corrientes = [
@@ -2102,9 +2100,9 @@ def mostrar_sx():
             return f'''<g><rect x="{x}" y="{y}" width="270" height="130" rx="12" fill="#1d2430" stroke="{color}" stroke-width="2"/>
             <rect x="{x}" y="{y}" width="270" height="35" rx="12" fill="{color}" fill-opacity="0.14"/>
             <text x="{x+135}" y="{y+23}" text-anchor="middle" fill="{color}" font-size="14" font-weight="bold">{escape(nombre.upper())}</text>
-            <text x="{x+15}" y="{y+58}" fill="#e5e7eb" font-size="14">{('Volumen' if modo_laboratorio else 'Caudal')}: {volumen:,.2f} {unidad_volumen}</text>
-            <text x="{x+15}" y="{y+85}" fill="#e5e7eb" font-size="14">Cu: {c:,.2f} g/L</text>
-            <text x="{x+15}" y="{y+112}" fill="#fff" font-size="14" font-weight="bold">Masa Cu: {masa:,.2f} {unidad_masa}</text></g>'''
+            <text x="{x+15}" y="{y+58}" fill="#e5e7eb" font-size="14">{('Volumen' if modo_laboratorio else 'Caudal')}: {formato_sx(volumen, ',.2f')} {unidad_volumen}</text>
+            <text x="{x+15}" y="{y+85}" fill="#e5e7eb" font-size="14">Cu: {formato_sx(c, ',.2f')} g/L</text>
+            <text x="{x+15}" y="{y+112}" fill="#fff" font-size="14" font-weight="bold">Masa Cu: {formato_sx(masa, ',.2f')} {unidad_masa}</text></g>'''
 
         html_re = f'''<!doctype html><html lang="es"><head><meta charset="utf-8"/>
         <style>html,body{{margin:0;background:transparent;font-family:Arial,sans-serif}}
@@ -2138,15 +2136,15 @@ def mostrar_sx():
         with r1:
             st.markdown(tarjeta_resultado(
                 f"Cobre en {corriente_a_calcular}",
-                f"{concentraciones[corriente_a_calcular]:.2f}", "g/L", "#3b82f6"
+                f"{formato_sx(concentraciones[corriente_a_calcular], '.2f')}", "g/L", "#3b82f6"
             ), unsafe_allow_html=True)
         with r2:
             st.markdown(tarjeta_resultado(
-                "Re-extracción de Cu del Orgánico", f"{eficiencia:.2f}", "%", "#10b981"
+                "Re-extracción de Cu del Orgánico", (f"{formato_sx(eficiencia, '.2f')}" if cc > 0 or not datos_validos else "Indefinida"), "%", "#10b981"
             ), unsafe_allow_html=True)
         r3, r4 = st.columns(2)
-        r3.metric("Cobre Transferido al Electrolito", f"{mostrar_masa(transferido):,.2f} {unidad_masa}")
-        r4.metric("Relación A/O", f"{relacion:.2f}")
+        r3.metric("Cobre Transferido al Electrolito", f"{formato_sx(mostrar_masa(transferido), ',.2f')} {unidad_masa}")
+        r4.metric("Relación FA/FO", f"{formato_sx(relacion, '.2f')}")
 
         st.markdown("---")
         st.markdown("### 4. Cálculo de Masa de Cobre Transportada")
@@ -2160,17 +2158,17 @@ def mostrar_sx():
             for nombre, tipo, q, c in corrientes
         ])
         st.dataframe(tabla_masa.style.format({
-            nombre_caudal: "{:,.2f}", "Cu [g/L]": "{:,.2f}",
-            f"Masa Cu [{unidad_masa}]": "{:,.2f}"
+            nombre_caudal: lambda v: formato_sx(v, ",.2f"), "Cu [g/L]": lambda v: formato_sx(v, ",.2f"),
+            f"Masa Cu [{unidad_masa}]": lambda v: formato_sx(v, ",.2f")
         }), hide_index=True, use_container_width=True)
 
         descargar_tabla_excel(tabla_masa, "SX_tabla_06.xlsx", "sx_tabla_06")
 
         st.markdown("---")
         st.markdown("### 5. Balance de Cobre")
-        st.metric("Cobre de entrada", f"{mostrar_masa(entrada):,.2f} {unidad_masa}")
-        st.metric("Cobre de salida", f"{mostrar_masa(salida):,.2f} {unidad_masa}")
-        st.metric("Diferencia del balance", f"{mostrar_masa(entrada-salida):,.2f} {unidad_masa}")
+        st.metric("Cobre de entrada", f"{formato_sx(mostrar_masa(entrada), ',.2f')} {unidad_masa}")
+        st.metric("Cobre de salida", f"{formato_sx(mostrar_masa(salida), ',.2f')} {unidad_masa}")
+        st.metric("Diferencia del balance", f"{formato_sx(mostrar_masa(entrada-salida), ',.2f')} {unidad_masa}")
         if datos_validos and abs(entrada - salida) < 1e-8:
             st.success("El balance de masa de cobre se encuentra cerrado correctamente.")
 
@@ -2183,7 +2181,7 @@ def mostrar_sx():
              f"Cu [{unidad_balance}]": masas_kg[nombre] * (1000.0 if modo_laboratorio else 0.001)}
             for nombre, tipo, _, _ in corrientes
         ])
-        st.dataframe(tabla_balance.style.format({f"Cu [{unidad_balance}]": "{:,.2f}"}),
+        st.dataframe(tabla_balance.style.format({f"Cu [{unidad_balance}]": lambda v: formato_sx(v, ",.2f")}),
                      hide_index=True, use_container_width=True)
 
         descargar_tabla_excel(tabla_balance, "SX_tabla_07.xlsx", "sx_tabla_07")
@@ -2198,8 +2196,10 @@ def mostrar_sx():
             "Solicita al asistente metalúrgico una interpretación de las concentraciones, "
             "la transferencia de cobre y el balance de re-extracción SX."
         )
+        if datos_validos:
+            st.session_state.pop("sx_re_diagnostico_firma", None)
         firma_ia_re = (
-            modo_calculo, unidad_volumen, corriente_a_calcular,
+            "sx_ia_v3", modo_calculo, unidad_volumen, corriente_a_calcular,
             round(q_a, 12), round(q_o, 12),
             *(round(concentraciones[nombre], 12) for nombre in [
                 "Orgánico cargado", "Orgánico descargado", "Electrolito pobre", "Electrolito rico"
@@ -2214,55 +2214,29 @@ def mostrar_sx():
             try:
                 from modulos.asistente import obtener_api_key, generar_respuesta, interpretar_error
                 prompt = (
-                    "Actúa como asistente académico especializado en hidrometalurgia y "
-                    "re-extracción de cobre por solventes (SX). Explica los siguientes "
-                    "resultados en español, sin inventar datos ni cambiar los cálculos. "
-                    "Distingue la transferencia desde el orgánico al electrolito y "
-                    "aclara que un balance cerrado no demuestra equilibrio químico.\n\n"
+                    'Calculadora SX: reextracción de cobre.\n'
                     f"Concentración calculada: {corriente_a_calcular}\n"
-                    f"Fase acuosa: {flujo_acuoso_ingresado:.2f} {unidad_volumen}\n"
-                    f"Fase orgánica: {flujo_organico_ingresado:.2f} {unidad_volumen}\n"
-                    f"Orgánico cargado: {cc:.2f} g/L\n"
-                    f"Orgánico descargado: {cd:.2f} g/L\n"
-                    f"Electrolito pobre: {cp:.2f} g/L\n"
-                    f"Electrolito rico: {cr:.2f} g/L\n"
-                    f"Cobre transferido: {mostrar_masa(transferido):.2f} {unidad_masa}\n"
-                    f"Porcentaje de reextracción calculado: {eficiencia:.2f} %\n"
-                    f"Relación A/O: {relacion:.2f}\n"
-                    f"Diferencia del balance: {mostrar_masa(entrada-salida):.2f} {unidad_masa}"
+                    f"Fase acuosa: {formato_sx(flujo_acuoso_ingresado, '.2f')} {unidad_volumen}\n"
+                    f"Fase orgánica: {formato_sx(flujo_organico_ingresado, '.2f')} {unidad_volumen}\n"
+                    f"Orgánico cargado: {formato_sx(cc, '.2f')} g/L\n"
+                    f"Orgánico descargado: {formato_sx(cd, '.2f')} g/L\n"
+                    f"Electrolito pobre: {formato_sx(cp, '.2f')} g/L\n"
+                    f"Electrolito rico: {formato_sx(cr, '.2f')} g/L\n"
+                    f"Cobre transferido: {formato_sx(mostrar_masa(transferido), '.2f')} {unidad_masa}\n" +
+                    (f"Porcentaje de reextracción calculado: {formato_sx(eficiencia, '.2f')} %\n" if cc > 0 else "Recuperación indefinida: Cu inicial del orgánico no positivo.\n") +
+                    f"Relación FA/FO: {formato_sx(relacion, '.2f')}\n"
+                    f"Diferencia del balance: {formato_sx(mostrar_masa(entrada-salida), '.2f')} {unidad_masa}"
                 )
-                prompt += INSTRUCCIONES_IA_SX
-                prompt += (
-                    "\n\nCRITERIOS ESPECÍFICOS PARA REEXTRACCIÓN SX:\n"
-                    "No menciones modos de cálculo, modalidades alternativas ni funciones ocultas. "
-                    "En 1. Resultados, presenta las concentraciones de orgánico cargado, "
-                    "orgánico descargado, electrolito pobre y rico, la concentración "
-                    "despejada, cobre transferido, porcentaje de reextracción del orgánico, "
-                    "relación A/O y diferencia del balance, con las unidades proporcionadas. "
-                    "Incluye obligatoriamente el porcentaje de reextracción calculado "
-                    "que se entrega arriba, sin omitirlo, inventarlo ni recalcularlo. "
-                    "En 2. Explicación metalúrgica, explica que el Cu pasa desde el orgánico "
-                    "cargado al electrolito acuoso, enriqueciendo el electrolito y dejando "
-                    "orgánico descargado para su recirculación; explica el balance de Cu "
-                    "sin atribuir composiciones de reactivos no indicadas. "
-                    "En 3. Análisis técnico, interpreta la disminución de Cu en el orgánico "
-                    "y el aumento en el electrolito; distingue el porcentaje calculado "
-                    "de reextracción del orgánico de una recuperación global del circuito. "
-                    "Aclara que el cierre del balance es matemático y no verifica por sí "
-                    "mismo equilibrio, cinética ni resultados experimentales. "
-                    "Respeta que en laboratorio se manejan volúmenes y masas, no flujos "
-                    "másicos horarios. En 4. Recomendaciones, sugiere contrastar las "
-                    "concentraciones mediante análisis, revisar volúmenes, muestreo y "
-                    "separación de fases cuando sea pertinente. No inventes pH, acidez, "
-                    "temperatura, número de etapas ni eficiencias experimentales."
-                )
+                prompt += f'\nDatos de precisión completa: fase acuosa={flujo_acuoso_ingresado!r}; fase orgánica={flujo_organico_ingresado!r} {unidad_volumen}; orgánico cargado={cc!r}; orgánico descargado={cd!r}; electrolito pobre={cp!r}; electrolito rico={cr!r} g/L; entrada={mostrar_masa(entrada)!r}; salida={mostrar_masa(salida)!r}; transferido={mostrar_masa(transferido)!r} {unidad_masa}.'
+                prompt += INSTRUCCIONES_IA_SX_VISIBLES
+                prompt += IA_SX_REEXTRACCION
                 api_key = obtener_api_key()
                 if not api_key:
-                    raise ValueError("No se encontró la clave API de Gemini.")
+                    raise ValueError("No se encontró una clave API de IA configurada.")
                 indicador_ia = st.empty()
                 try:
                     respuesta, modelo = generar_respuesta(
-                        api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora"
+                        api_key=api_key, mensajes=[], pregunta=prompt, indicador=indicador_ia, tipo_asistente="calculadora", calculadora="sx_reextraccion"
                     )
                 finally:
                     indicador_ia.empty()
@@ -2270,15 +2244,13 @@ def mostrar_sx():
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_re_ia_respuesta"] = respuesta
                 st.session_state["sx_re_ia_modelo"] = modelo
-            except Exception as error:
-                try:
-                    mensaje = interpretar_error(error)
-                except Exception:
-                    mensaje = str(error)
-                st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-                with st.expander("Ver detalles técnicos del error"):
-                    st.code(f"{type(error).__name__}: {error}")
-        if not datos_validos:
+            except Exception:
+                st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
+        if motivo_re:
+            diagnostico_sx("sx_re", "sx_reextraccion", motivo_re, corriente_a_calcular,
+                           flujo_acuoso_ingresado, flujo_organico_ingresado, unidad_volumen,
+                           originales_re, candidato_re)
+        elif not datos_validos:
             st.info("Ingresa datos válidos para habilitar la explicación con IA.")
         elif st.session_state.get("sx_re_ia_respuesta"):
             st.markdown("#### 🤖 Interpretación del asistente")
@@ -2313,12 +2285,12 @@ def mostrar_sx():
             if qa_ex is None:
                 qa_ex = st.number_input(f"{'Volumen' if lab else 'Caudal'} de PLS [{uv}]", min_value=0.0, value=0.0, format="%.2f", key="sx_cc_pls_flujo")
             else:
-                st.metric(f"PLS [{uv}]", f"{qa_ex:,.2f}")
+                st.metric(f"PLS [{uv}]", f"{formato_sx(qa_ex, ',.2f')}")
         with c2:
             if qo is None:
                 qo = st.number_input(f"{'Volumen' if lab else 'Caudal'} de orgánico [{uv}]", min_value=0.0, value=0.0, format="%.2f", key="sx_cc_org_flujo")
             else:
-                st.metric(f"Orgánico [{uv}]", f"{qo:,.2f}")
+                st.metric(f"Orgánico [{uv}]", f"{formato_sx(qo, ',.2f')}")
         with c3:
             qa_re = st.number_input(f"{'Volumen' if lab else 'Caudal'} de electrolito [{uv}]", min_value=0.0, value=0.0, format="%.2f", key="sx_cc_electrolito_flujo")
         st.caption("El orgánico circula entre ambas operaciones: se utiliza una sola cantidad de fase orgánica.")
@@ -2371,7 +2343,7 @@ def mostrar_sx():
         else:
             r1, r2 = st.columns(2)
             for columna, n in zip((r1, r2), desconocidas):
-                columna.metric(f"Concentración calculada en {n}", f"{valores[n]:,.2f} g/L")
+                columna.metric(f"Concentración calculada en {n}", f"{formato_sx(valores[n], ',.2f')} g/L")
 
         # Se muestran siempre las seis corrientes, incluso con datos iniciales en cero.
         caudales = {"PLS": q_pls, "Refino": q_pls, "Orgánico descargado": q_org, "Orgánico cargado": q_org, "Electrolito pobre": q_e, "Electrolito rico": q_e}
@@ -2395,7 +2367,7 @@ def mostrar_sx():
         st.write("Un solo circuito con las corrientes de extracción y re-extracción conectadas por la fase orgánica.")
         def caja(nombre, x, y, color):
             q = caudales[nombre] * factor
-            return f'''<g><rect x="{x}" y="{y}" width="250" height="110" rx="10" fill="#1d2430" stroke="{color}" stroke-width="2"/><text x="{x+125}" y="{y+22}" text-anchor="middle" fill="{color}" font-size="14" font-weight="bold">{escape(nombre.upper())}</text><text x="{x+12}" y="{y+48}" fill="white" font-size="13">{'Volumen' if lab else 'Caudal'}: {q:,.2f} {uv}</text><text x="{x+12}" y="{y+72}" fill="white" font-size="13">Cu: {valores[nombre]:,.2f} g/L</text><text x="{x+12}" y="{y+96}" fill="white" font-size="13">Masa Cu: {convertir(masas[nombre]):,.2f} {um}</text></g>'''
+            return f'''<g><rect x="{x}" y="{y}" width="250" height="110" rx="10" fill="#1d2430" stroke="{color}" stroke-width="2"/><text x="{x+125}" y="{y+22}" text-anchor="middle" fill="{color}" font-size="14" font-weight="bold">{escape(nombre.upper())}</text><text x="{x+12}" y="{y+48}" fill="white" font-size="13">{'Volumen' if lab else 'Caudal'}: {formato_sx(q, ',.2f')} {uv}</text><text x="{x+12}" y="{y+72}" fill="white" font-size="13">Cu: {formato_sx(valores[nombre], ',.2f')} g/L</text><text x="{x+12}" y="{y+96}" fill="white" font-size="13">Masa Cu: {formato_sx(convertir(masas[nombre]), ',.2f')} {um}</text></g>'''
         # Disposición basada en el esquema de circuito cerrado:
         # PLS -> EX -> refino; orgánico cargado -> RE -> orgánico descargado
         # -> EX; electrolito pobre -> RE -> electrolito rico.
@@ -2446,15 +2418,15 @@ svg{{width:100%;min-width:1040px;height:auto}}
         st.markdown("---")
         st.markdown("### 3. Resultados del Circuito Completo")
         a, b = st.columns(2)
-        a.markdown(tarjeta_resultado(f"Cobre en {objetivo_ex}", f"{valores[objetivo_ex]:.2f}", "g/L", "#3b82f6"), unsafe_allow_html=True)
-        b.markdown(tarjeta_resultado(f"Cobre en {objetivo_re}", f"{valores[objetivo_re]:.2f}", "g/L", "#10b981"), unsafe_allow_html=True)
+        a.markdown(tarjeta_resultado(f"Cobre en {objetivo_ex}", f"{formato_sx(valores[objetivo_ex], '.2f')}", "g/L", "#3b82f6"), unsafe_allow_html=True)
+        b.markdown(tarjeta_resultado(f"Cobre en {objetivo_re}", f"{formato_sx(valores[objetivo_re], '.2f')}", "g/L", "#10b981"), unsafe_allow_html=True)
         c, d, e = st.columns(3)
-        c.metric("Recuperación de extracción", f"{rec_ex:.2f} %")
-        d.metric("Recuperación de re-extracción", f"{rec_re:.2f} %")
-        e.metric("Recuperación global", f"{rec_global:.2f} %")
+        c.metric("Recuperación de extracción", f"{formato_sx(rec_ex, '.2f')} %")
+        d.metric("Recuperación de re-extracción", f"{formato_sx(rec_re, '.2f')} %")
+        e.metric("Recuperación global", f"{formato_sx(rec_global, '.2f')} %")
         c2, d2 = st.columns(2)
-        c2.metric("Cu transferido en extracción", f"{convertir(transferido_ex):,.2f} {um}")
-        d2.metric("Cu transferido a electrolito", f"{convertir(transferido_re):,.2f} {um}")
+        c2.metric("Cu transferido en extracción", f"{formato_sx(convertir(transferido_ex), ',.2f')} {um}")
+        d2.metric("Cu transferido a electrolito", f"{formato_sx(convertir(transferido_re), ',.2f')} {um}")
 
         st.markdown("---")
         st.markdown("### 4. Cálculo de Masa de Cobre Transportada")
@@ -2462,22 +2434,22 @@ svg{{width:100%;min-width:1040px;height:auto}}
         col_m = f"Masa Cu [{um}]"
         tipos = {"PLS": "Entrada", "Refino": "Salida", "Orgánico descargado": "Recirculación", "Orgánico cargado": "Recirculación", "Electrolito pobre": "Entrada", "Electrolito rico": "Salida"}
         tabla = pd.DataFrame([{"Corriente": n, "Tipo": tipos[n], col_q: caudales[n] * factor, "Cu [g/L]": valores[n], col_m: convertir(masas[n])} for n in nombres])
-        st.dataframe(tabla.style.format({col_q:"{:,.2f}", "Cu [g/L]":"{:,.2f}", col_m:"{:,.2f}"}), hide_index=True, use_container_width=True)
+        st.dataframe(tabla.style.format({col_q:lambda v: formato_sx(v, ",.2f"), "Cu [g/L]":lambda v: formato_sx(v, ",.2f"), col_m:lambda v: formato_sx(v, ",.2f")}), hide_index=True, use_container_width=True)
 
         descargar_tabla_excel(tabla, "SX_tabla_08.xlsx", "sx_tabla_08")
 
         st.markdown("---")
         st.markdown("### 5. Balance de Cobre")
         b1, b2, b3 = st.columns(3)
-        b1.metric("Cobre de entrada al circuito", f"{convertir(entrada_global):,.2f} {um}")
-        b2.metric("Cobre de salida del circuito", f"{convertir(salida_global):,.2f} {um}")
-        b3.metric("Diferencia del balance global", f"{convertir(entrada_global-salida_global):,.2f} {um}")
+        b1.metric("Cobre de entrada al circuito", f"{formato_sx(convertir(entrada_global), ',.2f')} {um}")
+        b2.metric("Cobre de salida del circuito", f"{formato_sx(convertir(salida_global), ',.2f')} {um}")
+        b3.metric("Diferencia del balance global", f"{formato_sx(convertir(entrada_global-salida_global), ',.2f')} {um}")
         resumen = pd.DataFrame([
             {"Balance": "Extracción", "Entrada": convertir(entrada_ex), "Salida": convertir(salida_ex), "Diferencia": convertir(entrada_ex-salida_ex)},
             {"Balance": "Re-extracción", "Entrada": convertir(entrada_re), "Salida": convertir(salida_re), "Diferencia": convertir(entrada_re-salida_re)},
             {"Balance": "Circuito completo", "Entrada": convertir(entrada_global), "Salida": convertir(salida_global), "Diferencia": convertir(entrada_global-salida_global)}
         ])
-        st.dataframe(resumen.style.format({"Entrada":"{:,.2f}","Salida":"{:,.2f}","Diferencia":"{:,.2f}"}), hide_index=True, use_container_width=True)
+        st.dataframe(resumen.style.format({"Entrada":lambda v: formato_sx(v, ",.2f"),"Salida":lambda v: formato_sx(v, ",.2f"),"Diferencia":lambda v: formato_sx(v, ",.2f")}), hide_index=True, use_container_width=True)
 
         descargar_tabla_excel(resumen, "SX_tabla_09.xlsx", "sx_tabla_09")
         if valido and abs(entrada_global-salida_global) < 1e-8:
@@ -2487,7 +2459,7 @@ svg{{width:100%;min-width:1040px;height:auto}}
         st.markdown("### 6. Balance de Cobre en g" if lab else "### 6. Balance de Cobre en t/h")
         ub = "g" if lab else "t/h"
         tabla_balance = pd.DataFrame([{"Corriente": n, "Tipo": tipos[n], f"Cu [{ub}]": masas[n] * (1000.0 if lab else 0.001)} for n in nombres])
-        st.dataframe(tabla_balance.style.format({f"Cu [{ub}]":"{:,.2f}"}), hide_index=True, use_container_width=True)
+        st.dataframe(tabla_balance.style.format({f"Cu [{ub}]":lambda v: formato_sx(v, ",.2f")}), hide_index=True, use_container_width=True)
 
         descargar_tabla_excel(tabla_balance, "SX_tabla_10.xlsx", "sx_tabla_10")
         st.caption("Balance ideal sin pérdidas, arrastres ni variaciones de volumen. La recirculación orgánica se considera cerrada; no se comprueba el equilibrio químico.")
@@ -2503,15 +2475,15 @@ svg{{width:100%;min-width:1040px;height:auto}}
         if st.button("🤖 Explicar resultado con IA", key="sx_cc_ia_boton_unico", disabled=not valido, use_container_width=True):
             try:
                 from modulos.asistente import obtener_api_key, generar_respuesta, interpretar_error
-                prompt = ("Actúa como asistente metalúrgico especializado en SX. Interpreta el circuito completo de extracción y re-extracción como un solo sistema. No inventes datos ni alteres resultados. "
-                          f"Modo: {modo}. PLS: {qa_ex:.2f} {uv}; orgánico: {qo:.2f} {uv}; electrolito: {qa_re:.2f} {uv}. "
-                          + "; ".join(f"{n}: {valores[n]:.2f} g/L" for n in nombres)
-                          + f". Recuperación extracción: {rec_ex:.2f} %. Re-extracción: {rec_re:.2f} %. Recuperación global: {rec_global:.2f} %. "
-                          + f"Diferencia del balance global: {convertir(entrada_global-salida_global):.2f} {um}. Explica las limitaciones de un balance ideal.")
+                prompt = ("Calculadora SX: circuito completo de extracción y reextracción. "
+                          f"Modo: {modo}. PLS: {formato_sx(qa_ex, '.2f')} {uv}; orgánico: {formato_sx(qo, '.2f')} {uv}; electrolito: {formato_sx(qa_re, '.2f')} {uv}. "
+                          + "; ".join(f"{n}: {formato_sx(valores[n], '.2f')} g/L" for n in nombres)
+                          + f". Recuperación extracción: {formato_sx(rec_ex, '.2f')} %. Re-extracción: {formato_sx(rec_re, '.2f')} %. Recuperación global: {formato_sx(rec_global, '.2f')} %. "
+                          + f"Diferencia del balance global: {formato_sx(convertir(entrada_global-salida_global), '.2f')} {um}. Explica las limitaciones de un balance ideal.")
                 prompt += INSTRUCCIONES_IA_SX
                 api_key = obtener_api_key()
                 if not api_key:
-                    raise ValueError("No se encontró la clave API de Gemini.")
+                    raise ValueError("No se encontró una clave API de IA configurada.")
                 indicador_ia = st.empty()
                 try:
                     respuesta, modelo = generar_respuesta(
@@ -2523,14 +2495,8 @@ svg{{width:100%;min-width:1040px;height:auto}}
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_cc_ia_respuesta_unica"] = respuesta
                 st.session_state["sx_cc_ia_modelo_unico"] = modelo
-            except Exception as error:
-                try:
-                    mensaje = interpretar_error(error)
-                except Exception:
-                    mensaje = str(error)
-                st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-                with st.expander("Ver detalles técnicos del error"):
-                    st.code(f"{type(error).__name__}: {error}")
+            except Exception:
+                st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
         if st.session_state.get("sx_cc_ia_respuesta_unica"):
             st.markdown(st.session_state["sx_cc_ia_respuesta_unica"])
             if st.session_state.get("sx_cc_ia_modelo_unico"):

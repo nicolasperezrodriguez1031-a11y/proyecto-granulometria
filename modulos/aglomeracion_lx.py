@@ -17,7 +17,8 @@ from openpyxl.utils import get_column_letter
 
 def numero(valor):
     """Presenta un valor con dos decimales."""
-    return f"{valor:,.2f}"
+    texto = f"{valor:,.2f}"
+    return "0.00" if texto == "-0.00" else texto
 
 
 def crear_excel(tabla, nombre_hoja="Balance de Masas"):
@@ -65,7 +66,7 @@ def crear_excel(tabla, nombre_hoja="Balance de Masas"):
                 celda.value,
                 (int, float)
             ):
-                celda.number_format = '#,##0.00'
+                celda.number_format = '[<=-0.005]#,##0.00;[<0]0.00;#,##0.00'
 
             celda.alignment = Alignment(
                 vertical="center"
@@ -121,8 +122,13 @@ def mostrar_tabla(tabla, clave, archivo):
         for columna in columnas_numericas
     }
 
+    tabla_visible = tabla.copy()
+    for columna in columnas_numericas:
+        tabla_visible[columna] = tabla_visible[columna].map(
+            lambda v: 0.0 if f"{v:.2f}" == "-0.00" else v
+        )
     st.dataframe(
-        tabla,
+        tabla_visible,
         hide_index=True,
         use_container_width=True,
         column_config=configuracion
@@ -783,7 +789,9 @@ def mostrar_aglomeracion():
         "másica real de agua. La dosificación de ácido se aplica al mineral seco."
     )
 
-    datos_validos = masa_ingresada > 0 and concentracion > 0 and densidad > 0
+    datos_validos = masa_ingresada > 0 and (
+        dosificacion == 0 or (concentracion > 0 and densidad > 0)
+    )
 
     masa_base_g = (masa_ingresada if datos_validos else 0.0) * (1000.0 if unidad_mineral == "kg" else 1.0)
     fraccion_inicial = humedad_inicial / 100.0
@@ -800,9 +808,9 @@ def mostrar_aglomeracion():
     agua_inicial_g = mineral_humedo_g - mineral_seco_g
     # kg H₂SO₄/t mineral seco equivale a g H₂SO₄/kg mineral seco.
     acido_puro_g = mineral_seco_g * dosificacion / 1000.0
-    acido_comercial_g = acido_puro_g / fraccion_acido if datos_validos else 0.0
+    acido_comercial_g = acido_puro_g / fraccion_acido if datos_validos and dosificacion > 0 else 0.0
     agua_acido_g = acido_comercial_g - acido_puro_g
-    volumen_acido_ml = acido_comercial_g / densidad if datos_validos else 0.0
+    volumen_acido_ml = acido_comercial_g / densidad if datos_validos and dosificacion > 0 else 0.0
 
     # Método de dosificación empleado:
     # H = (agua inicial del mineral + ácido comercial + agua añadida) /
@@ -827,6 +835,9 @@ def mostrar_aglomeracion():
     r1.metric("Ácido comercial", f"{numero(volumen_acido_ml)} mL")
     r2.metric("Agua adicional", f"{numero(volumen_agua_ml)} mL")
     r3.metric("Porcentaje de humedad calculada", f"{numero(indicador_final)} %")
+
+    if not datos_validos:
+        st.info("Ingresa una masa positiva y, si dosificas ácido, pureza y densidad positivas.")
 
     if datos_validos and agua_requerida_g < -1e-9:
         st.warning(
@@ -898,84 +909,43 @@ def mostrar_aglomeracion():
         use_container_width=True,
         disabled=not datos_validos,
     ):
+        # Contexto exclusivo de IA; no modifica la calculadora.
+        estado_agua = (
+            "La humedad inicial ya supera el objetivo, incluso sin ácido."
+            if humedad_inicial > humedad_objetivo else
+            "La mezcla previa supera el objetivo; añadir agua no lo permite alcanzar."
+            if agua_requerida_g < -1e-9 else
+            "No requiere agua adicional."
+            if abs(agua_requerida_g) <= 1e-9 else
+            "Requiere agua adicional."
+        )
+        diferencia = indicador_final - humedad_objetivo
+        if abs(diferencia) < 1e-9:
+            diferencia = 0.0
         prompt = (
-            "MÓDULO: Aglomeración y curado de mineral de cobre a escala de laboratorio.\n"
-            "Interpreta exclusivamente los datos calculados a continuación. "
-            "Utiliza exactamente estas secciones y en este orden: "
-            "1. Resultados; 2. Explicación metalúrgica; "
-            "3. Análisis técnico; 4. Recomendaciones; "
-            "5. Advertencias de seguridad.\n\n"
-            "DATOS Y RESULTADOS:\n"
-            f"Base de mineral: {base_mineral}\n"
-            f"Masa ingresada: {masa_ingresada:.2f} {unidad_mineral}\n"
-            f"Mineral seco: {mineral_seco_g:.2f} g\n"
-            f"Mineral húmedo inicial: {mineral_humedo_g:.2f} g\n"
-            f"Agua inicial del mineral: {agua_inicial_g:.2f} g\n"
-            f"Humedad inicial: {humedad_inicial:.2f} % base húmeda\n"
-            f"Porcentaje de humedad objetivo: {humedad_objetivo:.2f} %\n"
-            f"Dosificación: {dosificacion:.2f} kg H₂SO₄ puro/t mineral seco\n"
-            f"Pureza del ácido: {concentracion:.2f} % m/m\n"
-            f"Densidad del ácido comercial: {densidad:.2f} g/mL\n"
-            f"Ácido puro requerido: {acido_puro_g:.2f} g\n"
-            f"Ácido comercial requerido: {acido_comercial_g:.2f} g\n"
-            f"Volumen de ácido comercial: {volumen_acido_ml:.2f} mL\n"
-            f"Agua adicional: {agua_adicional_g:.2f} g "
-            f"({volumen_agua_ml:.2f} mL)\n"
-            f"Masa final estimada: {masa_final_g:.2f} g\n"
-            f"Porcentaje de humedad calculada: {indicador_final:.2f} %\n"
-            f"Agua adicional teórica antes de limitar a cero: {agua_requerida_g:.2f} g\n\n"
-            "INDICACIONES ESPECÍFICAS:\n"
-            "Estructura la respuesta en cinco encabezados numerados, sin añadir "
-            "otros apartados. En 1. Resultados presenta primero el volumen "
-            "de ácido comercial, el agua adicional y el indicador final, "
-            "con dos decimales y unidades, y contextualiza la masa de mineral "
-            "y la dosificación sobre base seca. No repitas toda la tabla. "
-            "En 2. Explicación metalúrgica relaciona el acondicionamiento "
-            "con la unión de finos y gruesos, la permeabilidad del lecho "
-            "y el papel del curado ácido, sin asegurar que el ensayo "
-            "haya alcanzado esos efectos. En 3. Análisis técnico "
-            "distingue claramente humedad inicial real en base húmeda "
-            "del indicador final convencional del método: el numerador "
-            "incluye todo el ácido comercial y no representa solamente agua. "
-            "Explica que el valor final no es una medición de humedad "
-            "ni demuestra resistencia o calidad de aglomerados. "
-            "Analiza la pureza y densidad del ácido como parámetros de "
-            "conversión, sin tratarlos como condiciones de curado medidas. "
-            "Si el agua teórica requerida es negativa, explica por qué "
-            "la calculadora fija el agua adicional en cero y por qué "
-            "el indicador puede quedar por encima del objetivo. "
-            "En 4. Recomendaciones sugiere controles pertinentes del "
-            "ensayo (pesaje, humedad experimental, homogeneidad y "
-            "condiciones de curado), distinguiendo sugerencias de "
-            "resultados comprobados. En 5. Advertencias de seguridad "
-            "incluye corrosividad del H₂SO₄, dilución exotérmica, "
-            "protección personal, ventilación y procedimientos "
-            "aprobados; al diluir, ácido al agua lentamente. "
-            "Usa terminología metalúrgica precisa y redacción concisa. "
-            "No inventes recuperación, consumo real de ácido, "
-            "cinética, mineralogía, tiempos, temperaturas ni umbrales "
-            "de operación. Si incluyes fórmulas, utiliza LaTeX válido "
-            "con $...$ o $$...$$, nunca comandos sueltos. "
-            "En Resultados destaca los volúmenes de ácido y agua y el porcentaje "
-            "de acondicionamiento. En Explicación metalúrgica explica la función "
-            "de la aglomeración, el curado y la dosificación de ácido. "
-            "En Análisis técnico explica que el porcentaje de acondicionamiento "
-            "utilizado es un indicador del método de dosificación: incluye la "
-            "masa completa del ácido comercial en el numerador, y NO equivale "
-            "a la humedad física real ni a una medición experimental. "
-            "Si el agua adicional es cero por haberse superado el objetivo, "
-            "señala que añadir agua no permite corregirlo. "
-            "No supongas recuperación de cobre, calidad de aglomerados ni "
-            "condiciones de curado no medidas. "
-            "En Recomendaciones sugiere comprobar las condiciones del ensayo "
-            "y verificar experimentalmente la humedad y la dosificación. "
-            "En Advertencias de seguridad indica que el H₂SO₄ es corrosivo, "
-            "que su dilución es exotérmica, que deben usarse EPP, procedimientos "
-            "y ficha de seguridad del laboratorio; si se diluye, añadir "
-            "lentamente ácido al agua, nunca agua al ácido. "
-            "No presentes este balance como un protocolo operativo completo. "
-            "No inventes valores, no confundas masa con flujo másico y "
-            "muestra los resultados con dos decimales y sus unidades."
+            "MÓDULO: Aglomeración y curado de laboratorio.\n"
+            f"Base: {base_mineral}; masa ingresada: {masa_ingresada!r} {unidad_mineral}.\n"
+            f"Mineral seco: {mineral_seco_g!r} g; mineral húmedo inicial: {mineral_humedo_g!r} g.\n"
+            f"Agua inicial: {agua_inicial_g!r} g; humedad inicial: {humedad_inicial!r} %.\n"
+            f"Objetivo: {humedad_objetivo!r} %; dosis: {dosificacion!r} kg/t de mineral seco.\n"
+            f"Ácido comercial: {acido_comercial_g!r} g; volumen: {volumen_acido_ml!r} mL.\n"
+            + (f"Pureza: {concentracion!r} %; densidad: {densidad!r} g/mL.\n" if dosificacion > 0 else "Sin ácido añadido.\n") +
+            f"Agua teórica: {agua_requerida_g!r} g; agua efectiva: {agua_adicional_g!r} g ({volumen_agua_ml!r} mL).\n"
+            f"Masa final: {masa_final_g!r} g; indicador final: {indicador_final!r} %.\n"
+            f"Diferencia: {diferencia!r} puntos porcentuales. Estado: {estado_agua}\n"
+            "Cuatro secciones: Resultados, Explicación metalúrgica, Análisis técnico y Recomendaciones. "
+            "Dos decimales, coma decimal y punto de miles; sin cero negativo, residuos numéricos, instrucciones internas ni operaciones extensas. "
+            "El indicador incluye todo el ácido comercial, agua inicial y añadida sobre masa final. No es humedad real medida; sin ácido coincide con la fracción teórica de agua bajo ausencia de pérdidas. "
+            "Comprueba el balance sin mostrar operaciones; no declares coherencia ante discrepancias reales. "
+            "Agua efectiva no negativa; requerimiento negativo no significa retirar esa masa. Distingue exceso inicial de exceso tras ácido. "
+            "No sugieras reducir ácido como solución automática: incluso sin ácido puede superarse el objetivo. "
+            "Sensibilidad a igualdad de otras variables: mayor humedad inicial o dosis reduce agua teórica; mayor objetivo o pureza aumenta agua teórica; densidad solo cambia volumen de ácido. "
+            "El agua efectiva permanece cero si el requerimiento es negativo. Sin ácido omite pureza, densidad y curado ácido. "
+            "Dosifica sobre la muestra física húmeda inicial, no sobre una masa seca distinta. No supongas toda el agua libre. "
+            "Distingue estabilidad mecánica de permeabilidad; controla mineral, granulometría, humedad inicial y variables no estudiadas. "
+            "Considera interferencias químicas en secado. No inventes tolerancias, dosis, tiempos ni recuperaciones. "
+            "Si hay ácido, incluye corrosividad, exotermia, ácido al agua, gafas químicas y pantalla facial, guantes compatibles, bata, ventilación, FDS, ducha, lavaojos y supervisión; respirador según riesgos. "
+            "Respuesta concisa, sin repetir información ni garantizar propiedades experimentales."
         )
         try:
             from modulos.asistente import (
@@ -985,7 +955,7 @@ def mostrar_aglomeracion():
             )
             api_key = obtener_api_key()
             if not api_key:
-                raise ValueError("No se encontró la clave API de Gemini.")
+                raise ValueError("No se encontró una clave API de OpenAI o Gemini.")
 
             indicador_ia = st.empty()
             try:
@@ -994,6 +964,8 @@ def mostrar_aglomeracion():
                     mensajes=[],
                     pregunta=prompt,
                     indicador=indicador_ia,
+                    tipo_asistente="calculadora",
+                    calculadora="aglomeracion",
                 )
             finally:
                 indicador_ia.empty()
@@ -1005,10 +977,8 @@ def mostrar_aglomeracion():
             try:
                 mensaje = interpretar_error(error)
             except Exception:
-                mensaje = str(error)
+                mensaje = "No fue posible completar la consulta. Revisa la configuración del asistente."
             st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-            with st.expander("Ver detalles técnicos del error"):
-                st.code(f"{type(error).__name__}: {error}")
 
     if st.session_state.get("agl_lab_ia_respuesta"):
         st.markdown("#### 🤖 Interpretación del asistente")
@@ -1213,14 +1183,17 @@ def mostrar_preparacion_lx():
         archivo="preparacion_solucion_lx.xlsx"
     )
 
-    st.info(
-        "Para preparar aproximadamente "
-        f"{numero(volumen_solucion)} {unidad_volumen} de solución, "
-        "el modelo estima "
-        f"{numero(volumen_acido)} {unidad_volumen} "
-        "de ácido comercial y "
-        f"{numero(volumen_agua)} {unidad_volumen} de agua."
-    )
+    if datos_validos:
+        st.info(
+            "Para preparar aproximadamente "
+            f"{numero(volumen_solucion)} {unidad_volumen} de solución, "
+            "el modelo estima "
+            f"{numero(volumen_acido)} {unidad_volumen} "
+            "de ácido comercial y "
+            f"{numero(volumen_agua)} {unidad_volumen} de agua."
+        )
+    else:
+        st.info("Ingresa volumen, pureza y densidad positivos para calcular la preparación.")
 
     st.caption(
         "Supuestos: disociación completa de "
@@ -1263,80 +1236,30 @@ def mostrar_preparacion_lx():
         use_container_width=True,
         disabled=not datos_validos
     ):
+        # Solo se envían los parámetros y volúmenes autorizados.
         prompt = (
-            "MÓDULO: Preparación de solución para lixiviación con H₂SO₄.\n"
-            "Interpreta únicamente los resultados calculados. "
-            "Utiliza exactamente estas secciones y en este orden: "
-            "1. Resultados; 2. Explicación metalúrgica; "
-            "3. Análisis técnico; 4. Recomendaciones; "
-            "5. Advertencias de seguridad.\n\n"
-            "DATOS Y RESULTADOS:\n"
-            f"Volumen de solución objetivo: {volumen_solucion:.2f} {unidad_volumen}\n"
-            f"pH objetivo: {ph_objetivo:.2f}\n"
-            f"Pureza del ácido comercial: {pureza_acido:.2f} %\n"
-            f"Densidad del ácido comercial: {densidad_acido:.2f} g/mL\n"
-            f"Concentración ideal estimada de H₂SO₄: {acido_puro_g_l:.2f} g/L\n"
-            f"Masa de H₂SO₄ puro: {acido_puro_g:.2f} g\n"
-            f"Masa de ácido comercial: {acido_comercial_g:.2f} g\n"
-            f"Volumen de ácido comercial: {volumen_acido:.2f} {unidad_volumen}\n"
-            f"Volumen de agua estimado: {volumen_agua:.2f} {unidad_volumen}\n\n"
-            "INDICACIONES ESPECÍFICAS:\n"
-            "Estructura la respuesta en cinco encabezados numerados, sin "
-            "apartados adicionales. En 1. Resultados identifica el volumen "
-            "objetivo, el pH, la pureza y densidad ingresadas, y destaca "
-            "el volumen estimado de ácido comercial y de agua en la "
-            "unidad seleccionada, con dos decimales. No presentes "
-            "los valores redondeados a cero como ausencia demostrada "
-            "de ácido: pueden existir cantidades menores a 0,005 "
-            "en la unidad mostrada. En 2. Explicación metalúrgica "
-            "explica el propósito de la acidez en la disolución de "
-            "minerales oxidados de cobre y la función del agente "
-            "lixiviante, sin afirmar recuperaciones no medidas. "
-            "En 3. Análisis técnico diferencia pH, concentración "
-            "ideal estimada y acidez libre real. Aclara que el modelo "
-            "asume dos protones totalmente disociados por mol de "
-            "H₂SO₄, actividades iguales a concentraciones y volúmenes "
-            "aditivos, y que esas aproximaciones no describen "
-            "necesariamente una solución real. La segunda disociación "
-            "no siempre es completa; no deduzcas ácido total a partir "
-            "del pH de una solución real. Explica que la resta de "
-            "volúmenes es ideal y puede diferir del volumen final "
-            "experimental por contracción y calentamiento. "
-            "En 4. Recomendaciones propone verificar pH y acidez libre "
-            "con métodos apropiados, comprobar material volumétrico "
-            "y ajustar el volumen final con el protocolo aprobado. "
-            "En 5. Advertencias de seguridad menciona corrosividad "
-            "del H₂SO₄, calor de dilución, EPP y procedimiento "
-            "del laboratorio; siempre agregar ácido al agua "
-            "lentamente, nunca agua al ácido. No transformes "
-            "las cantidades teóricas en instrucciones experimentales "
-            "completas ni recomiendes preparar la mezcla sin supervisión. "
-            "No inventes condiciones, concentraciones reales, "
-            "recuperaciones, tiempos ni parámetros operacionales. "
-            "Usa LaTeX válido ($...$ o $$...$$) cuando sea necesario, "
-            "sin comandos LaTeX visibles como texto plano. "
-            "En Resultados destaca los volúmenes calculados de ácido y agua. "
-            "En Explicación metalúrgica explica el papel del medio ácido "
-            "en la lixiviación de minerales oxidados de cobre. "
-            "En Análisis técnico señala explícitamente que el cálculo "
-            "supone actividad igual a concentración, disociación ideal "
-            "de dos protones por mol de H₂SO₄ y aditividad de volúmenes. "
-            "El pH por sí solo NO determina la concentración total de ácido "
-            "ni la acidez libre de una solución real; la segunda disociación "
-            "del H₂SO₄ no es necesariamente completa. "
-            "El volumen de agua calculado por diferencia es una "
-            "aproximación, no una garantía del volumen final real. "
-            "En Recomendaciones indica verificar el pH y la acidez libre "
-            "experimentalmente, y ajustar al volumen final según el "
-            "procedimiento validado del laboratorio. "
-            "En Advertencias de seguridad señala el carácter corrosivo "
-            "del H₂SO₄, el calentamiento exotérmico al diluir, el uso "
-            "de EPP y procedimientos del laboratorio, y que siempre "
-            "se agrega lentamente el ácido al agua, nunca al revés. "
-            "No presentes las cantidades estimadas como una receta "
-            "experimental validada. No inventes datos ni confundas "
-            "masa con flujo másico. Presenta los valores numéricos "
-            "con dos decimales y sus unidades."
+            "MÓDULO: Preparación de solución para lixiviación.\n"
+            f"Volumen objetivo: {volumen_solucion_l!r} L ({volumen_solucion_ml!r} mL).\n"
+            f"pH objetivo: {ph_objetivo!r}; pureza: {pureza_acido!r} %; densidad: {densidad_acido!r} g/mL.\n"
+            f"Volumen ácido: {volumen_acido_ml!r} mL.\n"
+            f"Volumen agua estimado: {agua_ml!r} mL.\n"
+            "Limita resultados y análisis cuantitativo a los seis parámetros suministrados. "
+            "No reconstruyas magnitudes intermedias ni presentes fórmulas de dosificación. "
+            "Prioriza mL para dosificar; dos decimales, coma decimal y punto de miles. "
+            "Si un volumen positivo redondea a cero en mL, indica que es inferior a 0,005 mL, no ausencia. "
+            "No muestres instrucciones internas, operaciones extensas ni residuos numéricos. "
+            "Verifica únicamente la suma de volúmenes estimados con valores originales. "
+            "Explica la función del pH y la solución lixiviante sin recalcular la dosis. "
+            "Mayor pH objetivo reduce la dosis según el modelo; la relación no es lineal. Mayor volumen final aumenta proporcionalmente la dosis; menor pureza a densidad fija aumenta volumen de ácido; mayor densidad a pureza fija lo reduce. "
+            "Distingue pH objetivo de experimental; no garantices coincidencia. El agua estimada supone volúmenes aditivos. "
+            "Recomienda aforar después de enfriar a temperatura de aforo, sin imponer simultáneamente toda el agua estimada. "
+            "Medir pH con equipo calibrado tras estabilización térmica; acidez titulable solo mediante método validado y sin equipararla al pH. "
+            "Si pH medido es superior al objetivo, evaluar ajuste ácido; si inferior, evaluar dilución en ensayo separado bajo protocolo. "
+            "Todo ajuste cambia el volumen; mantener volumen final constante en preparaciones comparativas. "
+            "No inventes dosis de ajuste, tolerancias, puntos finales, consumos ni recuperaciones. No elimines medidas de seguridad en ensayos. "
+            "Cinco secciones: Resultados, Explicación metalúrgica, Análisis técnico, Recomendaciones y Advertencias de seguridad. "
+            "Seguridad: corrosividad, exotermia, añadir ácido lentamente al agua nunca al revés, control térmico, gafas químicas y pantalla facial, guantes y material compatibles, bata, ventilación, FDS, ducha y lavaojos, supervisión; respirador según riesgos. "
+            "Respuesta concisa, sin reiteraciones."
         )
         try:
             from modulos.asistente import (
@@ -1346,7 +1269,7 @@ def mostrar_preparacion_lx():
             )
             api_key = obtener_api_key()
             if not api_key:
-                raise ValueError("No se encontró la clave API de Gemini.")
+                raise ValueError("No se encontró una clave API de OpenAI o Gemini.")
 
             indicador_ia = st.empty()
             try:
@@ -1355,6 +1278,8 @@ def mostrar_preparacion_lx():
                     mensajes=[],
                     pregunta=prompt,
                     indicador=indicador_ia,
+                    tipo_asistente="calculadora",
+                    calculadora="solucion_lixiviante",
                 )
             finally:
                 indicador_ia.empty()
@@ -1366,10 +1291,8 @@ def mostrar_preparacion_lx():
             try:
                 mensaje = interpretar_error(error)
             except Exception:
-                mensaje = str(error)
+                mensaje = "No fue posible completar la consulta. Revisa la configuración del asistente."
             st.error(f"No se pudo generar la explicación con IA: {mensaje}")
-            with st.expander("Ver detalles técnicos del error"):
-                st.code(f"{type(error).__name__}: {error}")
 
     if volumen_solucion <= 0:
         st.info("Ingresa un volumen de solución mayor que cero para habilitar la IA.")

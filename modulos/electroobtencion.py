@@ -35,7 +35,7 @@ METALES = {
     "Cobre (Cu)": {
         "simbolo": "Cu",
         "ion": "Cu²⁺",
-        "masa_molar": 63.546,
+        "masa_molar": 63.55,
         "electrones": 2,
         "reaccion": r"Cu^{2+} + 2e^- \rightarrow Cu_{(s)}",
     },
@@ -117,6 +117,8 @@ def formatear_numero(valor, decimales=2):
     """
 
     numero = f"{float(valor):,.{decimales}f}"
+    if numero.startswith("-") and float(numero.replace(",", "")) == 0:
+        numero = numero[1:]
 
     return (
         numero.replace(",", "TEMP")
@@ -127,8 +129,7 @@ def formatear_numero(valor, decimales=2):
 
 def redondear_dos_decimales(valor):
     """
-    Redondea una masa a dos decimales para su utilización
-    en el cálculo de eficiencia de corriente.
+    Redondea el resultado final a dos decimales.
 
     Se utiliza ROUND_HALF_UP para establecer un criterio
     explícito de redondeo decimal.
@@ -221,7 +222,7 @@ def calcular_intensidad_corriente(
 def calcular_masa_depositada(
     intensidad_corriente,
     tiempo_segundos,
-    masa_molar=63.546,
+    masa_molar=63.55,
     electrones=2
 ):
     """
@@ -272,31 +273,17 @@ def calcular_eficiencia_corriente(
 
     eficiencia = (m_real / m_F) * 100
 
-    Las dos masas se redondean a dos decimales
-    ANTES de realizar la división.
-
-    Ejemplo:
-    m_real = 0.88 g
-    m_F = 0.99 g
-
-    eficiencia = (0.88 / 0.99) * 100
-    eficiencia = 88.89 %
+    Las masas conservan su precisión durante el cálculo.
+    Solo se redondea la eficiencia final a dos decimales.
     """
 
     if masa_real_g is None or masa_teorica_g is None:
         return None
 
-    masa_real_2d = redondear_dos_decimales(masa_real_g)
-    masa_teorica_2d = redondear_dos_decimales(masa_teorica_g)
-
-    if masa_teorica_2d <= 0:
+    if masa_teorica_g <= 0:
         return None
 
-    eficiencia = (
-        masa_real_2d
-        / masa_teorica_2d
-        * 100.0
-    )
+    eficiencia = masa_real_g / masa_teorica_g * 100.0
 
     return redondear_dos_decimales(eficiencia)
 
@@ -305,7 +292,7 @@ def calcular_deposito_laboratorio(
     densidad_corriente,
     area_catodica,
     tiempo_segundos,
-    masa_molar=63.546,
+    masa_molar=63.55,
     electrones=2,
     intensidad_manual=None,
     masa_inicial_g=None,
@@ -557,93 +544,112 @@ def mostrar_calculadora_ew():
 
     st.markdown("---")
 
+    st.header("1. Área Catódica Activa Total")
+    st.write("Calcula la superficie activa total de cátodos rectangulares de iguales dimensiones expuestas.")
+    st.latex(r"A = L \cdot a \cdot N_{caras} \cdot N_{catodos}")
+    unidad_dim = st.selectbox("Unidad de las dimensiones", ["cm", "m"], key="ew_lab_unidad_dim")
+    ca, cb = st.columns(2)
+    with ca:
+        largo = st.number_input(f"Largo activo [{unidad_dim}]", min_value=0.0, value=0.0, format="%.2f", key=f"ew_lab_largo_{unidad_dim}")
+    with cb:
+        ancho = st.number_input(f"Ancho activo [{unidad_dim}]", min_value=0.0, value=0.0, format="%.2f", key=f"ew_lab_ancho_{unidad_dim}")
+    caras_calculo = st.radio("Caras activas por cátodo", ["Una cara", "Ambas caras"], horizontal=True, key="ew_lab_caras_calculo")
+    cantidad_catodos = st.number_input("Cantidad de cátodos utilizados", min_value=1, value=1, step=1, key="ew_lab_cantidad_catodos")
+    area_calculada = largo * ancho * (1 if caras_calculo == "Una cara" else 2) * cantidad_catodos
+    area_calculada_m2 = area_calculada / 10000.0 if unidad_dim == "cm" else area_calculada
+    st.markdown(tarjeta_resultado("Área Catódica Activa Total", formatear_numero(area_calculada), unidad_dim + "²", "#38bdf8"), unsafe_allow_html=True)
+    st.markdown("---")
+
     # ========================================================
-    # 1. INTENSIDAD DE CORRIENTE
+    # 2. INTENSIDAD DE CORRIENTE
     # ========================================================
 
-    st.header("1. Intensidad de Corriente")
+    st.header("2. Intensidad de Corriente")
 
-    st.write(
-        "La intensidad de corriente se determina "
-        "multiplicando la densidad de corriente "
-        "por el área catódica expuesta."
+    modo_corriente = st.radio(
+        "Método de obtención de la intensidad de corriente",
+        ["Calcular intensidad mediante densidad y área", "Ingresar intensidad medida experimentalmente"],
+        key="ew_lab_modo_corriente"
     )
-
-    st.latex(r"I = j \cdot A")
-
-    st.markdown("### 📥 Parámetros de Corriente")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-
-        # CORRECCIÓN:
-        # La densidad de corriente comienza en 0,00.
-
-        densidad_corriente = st.number_input(
-            "Densidad de corriente (j) [A/m²]",
-            min_value=0.0,
-            value=0.0,
-            step=10.0,
-            format="%.2f",
-            key="ew_lab_densidad_corriente"
+    corriente_manual = modo_corriente == "Ingresar intensidad medida experimentalmente"
+    if corriente_manual:
+        intensidad_utilizada = st.number_input(
+            "Intensidad de corriente medida experimentalmente [A]",
+            min_value=0.0, value=0.0, step=0.01, format="%.2f",
+            key="ew_lab_corriente_manual"
+        )
+        origen_corriente = "Medida experimentalmente (ingresada manualmente)"
+        intensidad_calculada = None
+        densidad_corriente = None
+        unidad_area = unidad_dim + "²"
+        area_ingresada = area_calculada
+        area_m2 = area_calculada_m2
+        caras_activas = caras_calculo
+        catodos_utilizados = cantidad_catodos
+        origen_area = "Punto 1 (referencial, no utilizado para calcular la corriente)"
+        st.caption("Ingresa la corriente registrada durante el ensayo. Se utilizará directamente en la ley de Faraday.")
+    else:
+        st.write(
+            "La intensidad de corriente se determina "
+            "multiplicando la densidad de corriente "
+            "por el área catódica activa total."
         )
 
-    with col2:
+        st.latex(r"I = j \cdot A")
 
-        unidad_area = st.selectbox(
-            "Unidad de medida del área catódica",
-            options=["m²", "cm²"],
-            index=1,
-            key="ew_lab_unidad_area"
-        )
+        st.markdown("### 📥 Parámetros de Corriente")
 
-        if unidad_area == "m²":
+        col1, col2 = st.columns(2)
+
+        with col1:
 
             # CORRECCIÓN:
-            # El área en m² comienza en 0,00.
+            # La densidad de corriente comienza en 0,00.
 
-            area_ingresada = st.number_input(
-                "Área catódica (A) [m²]",
-                min_value=0.0,
-                value=0.0,
-                step=0.01,
-                format="%.2f",
-                key="ew_lab_area_m2"
-            )
-
-            area_m2 = area_ingresada
-
-        else:
-
-            # CORRECCIÓN:
-            # El área en cm² comienza en 0,00.
-
-            area_ingresada = st.number_input(
-                "Área catódica (A) [cm²]",
+            densidad_corriente = st.number_input(
+                "Densidad de corriente (j) [A/m²]",
                 min_value=0.0,
                 value=0.0,
                 step=10.0,
                 format="%.2f",
-                key="ew_lab_area_cm2"
+                key="ew_lab_densidad_corriente"
             )
 
-            area_m2 = area_ingresada / 10000.0
+        with col2:
+            origen_area = st.radio("Área catódica activa total a utilizar", ["Utilizar área calculada en el punto 1", "Ingresar área activa por cara"], key="ew_lab_origen_area")
+            if origen_area == "Utilizar área calculada en el punto 1":
+                unidad_area = unidad_dim + "²"
+                area_ingresada = area_calculada
+                area_m2 = area_calculada_m2
+                caras_activas = caras_calculo
+                catodos_utilizados = cantidad_catodos
+                st.info(f"Área seleccionada: {formatear_numero(area_ingresada)} {unidad_area}.")
+            else:
+                unidad_area = st.selectbox("Unidad de medida del área activa por cara", ["m²", "cm²"], index=1, key="ew_lab_unidad_area")
+                area_por_cara = st.number_input(f"Área activa por cara [{unidad_area}]", min_value=0.0, value=0.0, step=0.01 if unidad_area == "m²" else 10.0, format="%.6f" if unidad_area == "m²" else "%.2f", key=f"ew_lab_area_manual_{unidad_area}")
+                caras_activas = st.radio("Caras catódicas activas consideradas", ["Una cara", "Ambas caras"], horizontal=True, key="ew_lab_caras_activas")
+                catodos_utilizados = st.number_input("Cantidad de cátodos considerados", min_value=1, value=1, step=1, key="ew_lab_catodos_manual")
+                area_ingresada = area_por_cara * (1 if caras_activas == "Una cara" else 2) * catodos_utilizados
+                area_m2 = area_ingresada if unidad_area == "m²" else area_ingresada / 10000.0
+                st.info(f"Área catódica activa total: {formatear_numero(area_ingresada)} {unidad_area}.")
 
-    intensidad_calculada = calcular_intensidad_corriente(
-        densidad_corriente,
-        area_m2
-    )
+        intensidad_calculada = calcular_intensidad_corriente(
+            densidad_corriente,
+            area_m2
+        )
+
+        intensidad_utilizada = intensidad_calculada
+        origen_corriente = "Calculada mediante j × A"
 
     st.markdown("### 📊 Resultado de Intensidad")
 
     st.markdown(
         tarjeta_resultado(
-            titulo="⚡ Intensidad de Corriente Calculada",
-            valor=formatear_numero(intensidad_calculada),
+            titulo="⚡ Intensidad de Corriente Experimental" if corriente_manual else "⚡ Intensidad de Corriente Calculada",
+            valor=formatear_numero(intensidad_utilizada),
             unidad="amperios (A)",
             color="#38bdf8",
-            descripcion="Resultado de I = j × A"
+            descripcion="Corriente medida experimentalmente" if corriente_manual else "Resultado de I = j × A"
         ),
         unsafe_allow_html=True
     )
@@ -651,10 +657,10 @@ def mostrar_calculadora_ew():
     st.markdown("---")
 
     # ========================================================
-    # 2. MASA TEÓRICA DEPOSITADA
+    # 3. MASA TEÓRICA DEPOSITADA
     # ========================================================
 
-    st.header("2. Masa Teórica de Metal Depositada")
+    st.header("3. Masa Teórica de Metal Depositada")
 
     st.write(
         "Selecciona el metal y las condiciones "
@@ -736,48 +742,10 @@ def mostrar_calculadora_ew():
 
     st.markdown("### ⚡ Intensidad de Corriente a Utilizar")
 
-    modo_corriente = st.radio(
-        "Selecciona cómo utilizar la intensidad de corriente",
-        options=[
-            "Utilizar intensidad calculada anteriormente",
-            "Ingresar una intensidad diferente"
-        ],
-        index=0,
-        key="ew_lab_modo_corriente"
+    (st.success if intensidad_utilizada > 0 else st.info)(
+        f"Se utilizará la intensidad del punto 2: {formatear_numero(intensidad_utilizada)} A. "
+        f"Origen: {origen_corriente}."
     )
-
-    if modo_corriente == (
-        "Utilizar intensidad calculada anteriormente"
-    ):
-
-        intensidad_utilizada = intensidad_calculada
-
-        st.success(
-            "Se utilizará la intensidad calculada "
-            "en el punto 1: "
-            f"{formatear_numero(intensidad_utilizada)} A."
-        )
-
-        origen_corriente = "Calculada mediante j × A"
-
-    else:
-
-        intensidad_utilizada = st.number_input(
-            "Intensidad de corriente para la deposición [A]",
-            min_value=0.0,
-            value=2.50,
-            step=0.10,
-            format="%.2f",
-            key="ew_lab_corriente_manual"
-        )
-
-        st.info(
-            "La intensidad ingresada se utilizará "
-            "únicamente para calcular la masa depositada. "
-            "No modifica el resultado del punto 1."
-        )
-
-        origen_corriente = "Ingresada manualmente"
 
     # --------------------------------------------------------
     # TIEMPO DE ELECTRÓLISIS
@@ -868,10 +836,10 @@ def mostrar_calculadora_ew():
     st.markdown("---")
 
     # ========================================================
-    # 3. MASA REAL DEPOSITADA
+    # 4. MASA REAL DEPOSITADA
     # ========================================================
 
-    st.header("3. Masa Real Depositada")
+    st.header("4. Masa Real Depositada")
 
     st.write(
         "La masa real corresponde a la cantidad "
@@ -985,7 +953,7 @@ def mostrar_calculadora_ew():
 
         masas_ingresadas = (
             masa_inicial > 0
-            or masa_final > 0
+            and masa_final > 0
         )
 
         mediciones_validas = (
@@ -1073,10 +1041,10 @@ def mostrar_calculadora_ew():
     st.markdown("---")
 
     # ========================================================
-    # 4. EFICIENCIA DE CORRIENTE EXPERIMENTAL
+    # 5. EFICIENCIA DE CORRIENTE EXPERIMENTAL
     # ========================================================
 
-    st.header("4. Eficiencia de Corriente Experimental")
+    st.header("5. Eficiencia de Corriente Experimental")
 
     st.write(
         "La eficiencia de corriente expresa qué "
@@ -1110,7 +1078,7 @@ def mostrar_calculadora_ew():
         modo_masa_teorica = st.radio(
             "Masa teórica a utilizar",
             options=[
-                "Utilizar masa teórica calculada en el punto 2",
+                "Utilizar masa teórica calculada en el punto 3",
                 "Ingresar otra masa teórica"
             ],
             index=0,
@@ -1122,7 +1090,7 @@ def mostrar_calculadora_ew():
         modo_masa_real = st.radio(
             "Masa real a utilizar",
             options=[
-                "Utilizar masa real calculada en el punto 3",
+                "Utilizar masa real calculada en el punto 4",
                 "Ingresar otra masa real"
             ],
             index=0,
@@ -1134,13 +1102,13 @@ def mostrar_calculadora_ew():
     # --------------------------------------------------------
 
     if modo_masa_teorica == (
-        "Utilizar masa teórica calculada en el punto 2"
+        "Utilizar masa teórica calculada en el punto 3"
     ):
 
         masa_teorica_eficiencia = masa_teorica
 
         origen_masa_teorica_eficiencia = (
-            "Calculada en el punto 2"
+            "Calculada en el punto 3"
         )
 
         st.info(
@@ -1168,13 +1136,13 @@ def mostrar_calculadora_ew():
     # --------------------------------------------------------
 
     if modo_masa_real == (
-        "Utilizar masa real calculada en el punto 3"
+        "Utilizar masa real calculada en el punto 4"
     ):
 
         masa_real_eficiencia = masa_real
 
         origen_masa_real_eficiencia = (
-            "Calculada en el punto 3"
+            "Calculada en el punto 4"
         )
 
         if masa_real_eficiencia is not None:
@@ -1188,7 +1156,7 @@ def mostrar_calculadora_ew():
 
             st.info(
                 "Todavía no hay una masa real disponible "
-                "en el punto 3. Ingresa las mediciones "
+                "en el punto 4. Ingresa las mediciones "
                 "correspondientes o selecciona la opción "
                 "de ingresar otra masa real."
             )
@@ -1214,32 +1182,19 @@ def mostrar_calculadora_ew():
 
     eficiencia_experimental = None
 
-    # Se redondean las masas a dos decimales antes
-    # de realizar el cálculo de eficiencia.
-
-    masa_teorica_eficiencia_2d = (
-        redondear_dos_decimales(masa_teorica_eficiencia)
-        if masa_teorica_eficiencia is not None
-        else None
-    )
-
-    masa_real_eficiencia_2d = (
-        redondear_dos_decimales(masa_real_eficiencia)
-        if masa_real_eficiencia is not None
-        else None
-    )
+    # Se conserva la precisión de ambas masas hasta el resultado final.
 
     datos_eficiencia_validos = (
-        masa_teorica_eficiencia_2d is not None
-        and masa_teorica_eficiencia_2d > 0
-        and masa_real_eficiencia_2d is not None
+        masa_teorica_eficiencia is not None
+        and masa_teorica_eficiencia > 0
+        and masa_real_eficiencia is not None
     )
 
     if datos_eficiencia_validos:
 
         eficiencia_experimental = calcular_eficiencia_corriente(
-            masa_real_g=masa_real_eficiencia_2d,
-            masa_teorica_g=masa_teorica_eficiencia_2d
+            masa_real_g=masa_real_eficiencia,
+            masa_teorica_g=masa_teorica_eficiencia
         )
 
         st.markdown("### 📊 Resultado de Eficiencia")
@@ -1260,7 +1215,7 @@ def mostrar_calculadora_ew():
             unsafe_allow_html=True
         )
 
-        if eficiencia_experimental > 100.0:
+        if masa_real_eficiencia > masa_teorica_eficiencia:
 
             st.warning(
                 "La eficiencia calculada supera "
@@ -1271,13 +1226,16 @@ def mostrar_calculadora_ew():
                 "y la corriente real del ensayo."
             )
 
-        elif eficiencia_experimental == 0.0:
+        elif masa_real_eficiencia == 0.0:
 
             st.info(
                 "La masa real registrada es cero. "
                 "Por lo tanto, la eficiencia "
                 "experimental también es cero."
             )
+
+        elif eficiencia_experimental == 0.0:
+            st.info("La eficiencia es positiva, pero se presenta como 0,00 % por redondeo.")
 
         else:
 
@@ -1290,38 +1248,40 @@ def mostrar_calculadora_ew():
     else:
 
         if (
-            masa_teorica_eficiencia_2d is None
-            or masa_teorica_eficiencia_2d <= 0
+            masa_teorica_eficiencia is None
+            or masa_teorica_eficiencia <= 0
         ):
 
             st.warning(
                 "Para calcular la eficiencia debes "
                 "disponer de una masa teórica "
-                "mayor que cero después de redondearla "
-                "a dos decimales."
+                "mayor que cero."
             )
 
-        if masa_real_eficiencia_2d is None:
+        if masa_real_eficiencia is None:
 
             st.info(
                 "Para obtener la eficiencia experimental, "
                 "primero debes ingresar una masa real "
-                "en el punto 3 o seleccionar la opción "
+                "en el punto 4 o seleccionar la opción "
                 "de ingresar otra masa real."
             )
 
     st.markdown("---")
 
     # ========================================================
-    # 5. RESUMEN DE RESULTADOS
+    # 6. RESUMEN DE RESULTADOS
     # ========================================================
 
-    st.header("5. Resultados del Ensayo")
+    st.header("6. Resultados del Ensayo")
 
     st.write(
         f"Resumen del ensayo de laboratorio "
         f"para la deposición de {metal_seleccionado}."
     )
+
+    if origen_masa_teorica_eficiencia == "Ingresada manualmente" or origen_masa_real_eficiencia == "Ingresada manualmente":
+        st.info("La eficiencia utiliza las masas seleccionadas en el punto 5; pueden corresponder a otro ensayo. Las tarjetas de masa muestran los puntos 3 y 4.")
 
     resumen1, resumen2, resumen3 = st.columns(3)
 
@@ -1391,17 +1351,32 @@ def mostrar_calculadora_ew():
         },
         {
             "Parámetro": "Densidad de corriente",
-            "Valor": formatear_numero(densidad_corriente),
+            "Valor": formatear_numero(densidad_corriente) if densidad_corriente is not None else "No ingresada",
             "Unidad": "A/m²"
         },
         {
-            "Parámetro": "Área catódica",
+            "Parámetro": "Área catódica activa total",
             "Valor": formatear_numero(area_ingresada),
             "Unidad": unidad_area
         },
         {
+            "Parámetro": "Caras catódicas activas consideradas",
+            "Valor": caras_activas,
+            "Unidad": "—"
+        },
+        {
+            "Parámetro": "Cantidad de cátodos considerados",
+            "Valor": str(catodos_utilizados),
+            "Unidad": "—"
+        },
+        {
+            "Parámetro": "Origen del área activa total",
+            "Valor": origen_area,
+            "Unidad": "—"
+        },
+        {
             "Parámetro": "Intensidad calculada",
-            "Valor": formatear_numero(intensidad_calculada),
+            "Valor": formatear_numero(intensidad_calculada) if intensidad_calculada is not None else "No aplica",
             "Unidad": "A"
         },
         {
@@ -1509,8 +1484,8 @@ def mostrar_calculadora_ew():
         {
             "Parámetro": "Masa teórica utilizada en eficiencia",
             "Valor": (
-                formatear_numero(masa_teorica_eficiencia_2d)
-                if masa_teorica_eficiencia_2d is not None
+                formatear_numero(masa_teorica_eficiencia)
+                if masa_teorica_eficiencia is not None
                 else "Pendiente"
             ),
             "Unidad": "g"
@@ -1523,8 +1498,8 @@ def mostrar_calculadora_ew():
         {
             "Parámetro": "Masa real utilizada en eficiencia",
             "Valor": (
-                formatear_numero(masa_real_eficiencia_2d)
-                if masa_real_eficiencia_2d is not None
+                formatear_numero(masa_real_eficiencia)
+                if masa_real_eficiencia is not None
                 else "Pendiente"
             ),
             "Unidad": "g"
@@ -1595,20 +1570,78 @@ def mostrar_calculadora_ew():
 
 
     # ========================================================
-    # 6. EXPLICACIÓN DEL RESULTADO CON IA
+    # 7. EXPLICACIÓN DEL RESULTADO CON IA
     # ========================================================
 
     st.markdown("---")
-    st.header("6. 🤖 Explicación del resultado con IA")
+    st.header("7. 🤖 Explicación del resultado con IA")
     st.write(
         "Solicita al asistente metalúrgico una interpretación "
         "de los resultados de electrodeposición calculados."
     )
 
+    ensayo_valido = intensidad_utilizada > 0 and tiempo_segundos > 0
+    masas_manuales = (origen_masa_teorica_eficiencia == "Ingresada manualmente" or origen_masa_real_eficiencia == "Ingresada manualmente")
+    ia_habilitada = ensayo_valido or (datos_eficiencia_validos and masas_manuales)
+    estado_eficiencia = ("No calculada" if eficiencia_experimental is None else
+                         "Superior al 100 % antes del redondeo" if masa_real_eficiencia > masa_teorica_eficiencia else
+                         "Masa real nula" if masa_real_eficiencia == 0 else
+                         "Positiva, redondeada a cero" if eficiencia_experimental == 0 else "Calculada")
+    mediciones_ia = (f"Masa inicial: {masa_inicial_g:.2f} g; masa final: {masa_final_g:.2f} g" if masa_inicial_g is not None and masa_final_g is not None else f"Masa de lámina: {masa_lamina_g:.2f} g" if masa_lamina_g is not None else "No disponibles")
+    pregunta_ia = (
+        "Electrodeposición de laboratorio. Respeta los resultados sin recalcular cifras redondeadas. "
+        "Área total ya incluye caras y cátodos. En modo manual el área es referencial y la densidad no ingresada: no deduzcas j ni recalcules I. "
+        "La masa farádica supone corriente constante o representativa del tiempo efectivo, metal y valencia seleccionados; I calculada no acredita corriente medida ni estabilidad. "
+        "Distingue masa teórica, masa medida y masas seleccionadas para eficiencia; si son manuales no presupongas que corresponden al mismo ensayo. "
+        "Eficiencia de corriente no equivale a recuperación metalúrgica; ausencia de eficiencia no es cero. "
+        "Por debajo del 100 %, distingue posibles reacciones catódicas competitivas de pérdidas mecánicas, sesgos de pesaje y discrepancias de carga real; no atribuyas todo el déficit a reacciones parásitas. "
+        "Humedad, electrolito retenido y contaminantes pueden sobreestimar masa; pérdida de depósito puede subestimarla. "
+        "Por encima del 100 %, conserva la eficiencia aparente; si las masas se muestran iguales a dos decimales, explica primero la posible diferencia de precisión, sin afirmar una causa ni inventar tolerancias. La deposición exclusivamente farádica de metal puro con carga correcta no supera el 100 %. "
+        "Un ánodo soluble repone iones pero no explica por sí solo superar ese límite. Considera carga real subestimada, masa sobreestimada o aportes no farádicos solo si existe fundamento químico. "
+        "No jerarquices causas sin evidencia ni inventes hidruros, incorporación de hidrógeno, espuma o morfología. "
+        "Si procede, la reducción de protones puede elevar el pH local; en EW convencional de cobre la evolución anódica de oxígeno es esperada, no una pérdida catódica de eficiencia. "
+        "Evalúa sensibilidad de masa teórica a I y tiempo, y a j y área solo en modo calculado; no presupongas eficiencia constante ni rangos universales. "
+        "Relaciona composición, temperatura, agitación y transporte solo como hipótesis condicionadas; una mejora con agitación no prueba por sí sola limitación difusional. "
+        "Prioriza registro de corriente durante el ensayo y tiempo efectivo, comprobación de balanza, lavado y secado según protocolo validado, recuperación de depósito y réplicas controladas. "
+        "No prescribas solventes, temperaturas de secado ni tolerancias arbitrarias; un análisis de cobre total no distingue por sí solo metal de sales retenidas. "
+        "Incluye seguridad eléctrica y del electrolito cuando proceda: desenergizar antes de manipular electrodos, EPP compatible y ventilación adecuada; no supongas composición. "
+        "Si ambas masas seleccionadas son manuales o una es manual, no atribuyas su cociente automáticamente a Faraday del punto 3. "
+        "El 100 % es compatible con deposición farádica ideal, no demuestra ausencia de reacciones competitivas ni errores compensados. "
+        "En balances de cobre considera volumen inicial y final, aporte anódico si es soluble y otras entradas o salidas; concentración sola no demuestra aporte del ánodo. "
+        "La coincidencia de carga registrada e integrada no demuestra error de corriente. El registro de corriente es una medición, no variable independiente. "
+        "Usa español técnico, sin instrucciones internas, sin anglicismos, con Unicode químico o LaTeX delimitado. "
+        "Presenta cuatro apartados concisos, hasta tres hipótesis pertinentes y dos o tres recomendaciones; no fuerces un ensayo adicional. "
+        "No calcules consumo energético.\n"
+        "Si el ensayo Faraday no es válido, interpreta únicamente las masas independientes disponibles, sin vincularlas a la corriente, tiempo o metal del ensayo. No confundas valores iniciales con mediciones.\n"
+        f"Ensayo Faraday con corriente y tiempo positivos: {ensayo_valido}; mediciones del punto 4 válidas: {mediciones_validas}\n"
+        f"Mediciones ingresadas (pueden estar incompletas): {mediciones_ia}\n"
+        f"Masas seleccionadas iguales al mostrarse con dos decimales: {datos_eficiencia_validos and formatear_numero(masa_real_eficiencia) == formatear_numero(masa_teorica_eficiencia)}\n"
+        f"Estado de eficiencia: {estado_eficiencia}\n"
+        f"Metal: {metal_seleccionado}; ion: {metal['ion']}; M={masa_molar:.2f} g/mol; n={electrones}\n"
+        f"Densidad: {f'{densidad_corriente:.2f} A/m²' if densidad_corriente is not None else 'No ingresada'}\n"
+        f"Área activa total: {area_ingresada:.2f} {unidad_area}; {caras_activas}; cátodos: {catodos_utilizados}; origen: {origen_area}\n"
+        f"Corriente utilizada: {intensidad_utilizada:.2f} A ({origen_corriente})\n"
+        f"Tiempo: {tiempo_experimental:.2f} {unidad_tiempo} ({tiempo_segundos:.2f} s)\n"
+        f"Masa teórica calculada por Faraday (punto 3): {masa_teorica:.2f} g\n"
+        f"Masa real: {f'{masa_real:.2f} g' if masa_real is not None else 'No disponible'}; método: {origen_masa_real}\n"
+        f"Masa teórica para eficiencia: {masa_teorica_eficiencia:.2f} g ({origen_masa_teorica_eficiencia})\n"
+        f"Masa real para eficiencia: {f'{masa_real_eficiencia:.2f} g' if masa_real_eficiencia is not None else 'No disponible'} ({origen_masa_real_eficiencia})\n"
+        f"Eficiencia: {f'{eficiencia_experimental:.2f} %' if eficiencia_experimental is not None else 'No calculada'}"
+    )
+
+    firma_ia = (pregunta_ia, area_m2, intensidad_utilizada, tiempo_segundos,
+                masa_teorica, masa_real, masa_teorica_eficiencia, masa_real_eficiencia,
+                masa_inicial_g, masa_final_g, masa_lamina_g, densidad_corriente)
+    if st.session_state.get("ew_lab_ia_firma") != firma_ia:
+        st.session_state.pop("ew_lab_ia_respuesta", None)
+        st.session_state.pop("ew_lab_ia_modelo", None)
+        st.session_state["ew_lab_ia_firma"] = firma_ia
+
     if st.button(
         "🤖 Explicar resultado con IA",
         key="ew_lab_explicar_resultado_ia",
-        use_container_width=True
+        use_container_width=True,
+        disabled=not ia_habilitada
     ):
         from modulos.asistente import (
             obtener_api_key,
@@ -1619,89 +1652,32 @@ def mostrar_calculadora_ew():
         api_key = obtener_api_key()
 
         if not api_key:
-            st.error("No se encontró la clave API de Gemini.")
+            st.error("No se encontró una clave API de OpenAI o Gemini.")
             st.info(
-                "Configura GEMINI_API_KEY en "
+                "Configura OPENAI_API_KEY o GEMINI_API_KEY en "
                 ".streamlit/secrets.toml para activar la explicación."
             )
         else:
-            pregunta_ia = (
-                "Organiza obligatoriamente la respuesta en cuatro apartados, "
-                "en este orden: 1. Resultados; 2. Explicación metalúrgica; "
-                "3. Análisis técnico; 4. Recomendaciones. "
-                "No añadas apartados adicionales ni inventes mediciones. "
-                "Respeta las cifras calculadas y las unidades originales. "
-                "Distingue claramente las hipótesis de los datos medidos.\n\n"
-                "INSTRUCCIONES ESPECÍFICAS PARA ELECTRODEPOSICIÓN: "
-                "En 1. Resultados, incluye metal, densidad de corriente, área, "
-                "intensidad realmente utilizada y su origen, tiempo, masa teórica, "
-                "método y masa real si existe, y eficiencia experimental solo si fue calculada. "
-                "No confundas intensidad calculada con intensidad manual utilizada. "
-                "En 2. Explicación metalúrgica, explica la reducción catódica del metal "
-                "seleccionado, I=j·A y la ley de Faraday, usando el número de electrones correcto. "
-                "En 3. Análisis técnico, compara masa teórica y masa real solo cuando ambas existan; "
-                "interpreta la eficiencia tal como la calcula la plataforma, considerando que "
-                "las masas se redondean a dos decimales antes de dividir. "
-                "No atribuyas diferencias a reacciones secundarias, desprendimiento, "
-                "impurezas ni pérdidas de material como hechos comprobados. "
-                "En 4. Recomendaciones, propone comprobaciones de área activa, intensidad, "
-                "tiempo, limpieza y secado del cátodo, y precisión del pesaje según los datos. "
-                "No inventes eficiencia si no hay masa real ni recomiendes consumo energético. "
-                "No presentes condiciones industriales como si hubieran sido medidas. "
-                "Cuando sea pertinente, menciona precauciones eléctricas y de manejo de electrolitos "
-                "dentro de las recomendaciones, sin crear una quinta sección.\n\n"
-                "Eres un asistente especializado en electroobtención "
-                "y electrodeposición de metales. Explica exclusivamente "
-                "los resultados reales de este ensayo, en español, "
-                "sin inventar datos ni modificar las cifras. "
-                "Usa dos decimales para los resultados numéricos.\n\n"
-                f"Metal: {metal_seleccionado}\n"
-                f"Densidad de corriente: {densidad_corriente:.2f} A/m²\n"
-                f"Área catódica ingresada: {area_ingresada:.2f} {unidad_area}\n"
-                f"Área equivalente para cálculo: {area_m2:.8f} m²\n"
-                f"Intensidad calculada: {intensidad_calculada:.2f} A\n"
-                f"Intensidad usada: {intensidad_utilizada:.2f} A "
-                f"({origen_corriente})\n"
-                f"Tiempo ingresado: {tiempo_experimental:.2f} {unidad_tiempo}\n"
-                f"Tiempo equivalente para cálculo: {tiempo_segundos:.2f} s\n"
-                f"Masa molar: {masa_molar:.2f} g/mol\n"
-                f"Electrones transferidos: {electrones}\n"
-                f"Constante de Faraday: {CONSTANTE_FARADAY:.2f} C/mol\n"
-                f"Masa teórica: {masa_teorica:.2f} g\n"
-                f"Método de masa real: {origen_masa_real}\n"
-                f"Masa real: "
-                f"{f'{masa_real:.2f} g' if masa_real is not None else 'No disponible'}\n"
-                f"Masa teórica para eficiencia: "
-                f"{masa_teorica_eficiencia_2d:.2f} g\n"
-                f"Masa real para eficiencia: "
-                f"{f'{masa_real_eficiencia_2d:.2f} g' if masa_real_eficiencia_2d is not None else 'No disponible'}\n"
-                f"Eficiencia experimental: "
-                f"{f'{eficiencia_experimental:.2f} %' if eficiencia_experimental is not None else 'No calculada'}\n\n"
-                "Explica I = j·A, la ley de Faraday, la diferencia "
-                "entre masa teórica y masa real y, si existe, "
-                "la eficiencia experimental. Señala las limitaciones "
-                "del ensayo sin asumir datos no proporcionados. "
-                "No calcules consumo energético. No interpretes una eficiencia "
-                "no calculada como cero ni atribuyas causas a las pérdidas "
-                "sin mediciones que lo sustenten."
-            )
-
             indicador_ia = st.empty()
             try:
                 respuesta_ia, modelo_ia = generar_respuesta(
                     api_key=api_key,
                     mensajes=[],
                     pregunta=pregunta_ia,
-                    indicador=indicador_ia
+                    indicador=indicador_ia,
+                    tipo_asistente="calculadora",
+                    calculadora="electrodeposicion"
                 )
                 st.session_state["ew_lab_ia_respuesta"] = respuesta_ia
                 st.session_state["ew_lab_ia_modelo"] = modelo_ia
             except Exception as error:
                 st.error(interpretar_error(error))
-                with st.expander("Ver detalles del error de IA"):
-                    st.code(str(error))
+            finally:
+                indicador_ia.empty()
 
-    if st.session_state.get("ew_lab_ia_respuesta"):
+    if not ia_habilitada:
+        st.info("Ingresa corriente y tiempo positivos o masas válidas para una eficiencia independiente.")
+    if ia_habilitada and st.session_state.get("ew_lab_ia_respuesta"):
         st.markdown("### 🤖 Interpretación del asistente")
         st.markdown(st.session_state["ew_lab_ia_respuesta"])
         if st.session_state.get("ew_lab_ia_modelo"):
