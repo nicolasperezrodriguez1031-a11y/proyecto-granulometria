@@ -250,7 +250,7 @@ def obtener_secreto(nombre, defecto=""):
 
 def obtener_api_key():
     # Conserva la interfaz que utilizan las calculadoras existentes.
-    return obtener_secreto("OPENAI_API_KEY") or obtener_secreto("GEMINI_API_KEY")
+    return obtener_secreto("OPENAI_API_KEY")
 
 
 MAX_HISTORIAL = 6
@@ -258,7 +258,7 @@ MAX_CARACTERES_HISTORIAL = 12000
 MAX_CACHE = 32
 LIMITES_SALIDA = {"conversacion": 5000, "calculadora": 4000}
 LIMITES_SALIDA_GEMINI = {"conversacion": 2500, "calculadora": 2000}
-MODELO_OPENAI = "gpt-5-mini"
+MODELO_OPENAI = "gpt-5.4-mini"
 
 
 def limitar_historial(mensajes):
@@ -578,12 +578,11 @@ def _generar_respuesta_interna(api_key, mensajes, pregunta, indicador=None,
     instrucciones += ("\nSé conciso sin omitir parámetros pertinentes, fundamentos ni seguridad. "
                       "Prioriza una respuesta visible completa y directa.")
     openai_key = obtener_secreto("OPENAI_API_KEY")
-    gemini_key = obtener_secreto("GEMINI_API_KEY")
-    if not openai_key and not gemini_key:
-        gemini_key = api_key
+    if not openai_key:
+        raise RuntimeError("Falta OPENAI_API_KEY")
     modelo = obtener_secreto("OPENAI_MODEL", MODELO_OPENAI) or MODELO_OPENAI
-    firma = hashlib.sha256(json.dumps(["revalidacion_5_1", modelo, instrucciones, historial, pregunta,
-               limite, bool(openai_key), bool(gemini_key)], ensure_ascii=False).encode()).hexdigest()
+    firma = hashlib.sha256(json.dumps(["openai_exclusivo_1", modelo, instrucciones, historial, pregunta,
+               limite, bool(openai_key)], ensure_ascii=False).encode()).hexdigest()
     cache = st.session_state.setdefault("ia_cache_respuestas", {})
     if tipo_asistente == "calculadora" and firma in cache:
         st.session_state["ia_cache_aciertos"] = st.session_state.get("ia_cache_aciertos", 0) + 1
@@ -600,7 +599,7 @@ def _generar_respuesta_interna(api_key, mensajes, pregunta, indicador=None,
                 r = cliente.chat.completions.create(
                     model=modelo, messages=[{"role": "system", "content": instrucciones},
                         *historial, {"role": "user", "content": pregunta}],
-                    max_completion_tokens=limite, reasoning_effort="low", store=False)
+                    max_completion_tokens=limite, reasoning_effort="medium", store=False)
             uso = r.usage
             opcion = r.choices[0] if r.choices else None
             texto = (opcion.message.content or "").strip() if opcion else ""
@@ -616,19 +615,8 @@ def _generar_respuesta_interna(api_key, mensajes, pregunta, indicador=None,
             if not completo:
                 texto += "\n\n*Respuesta incompleta; no se reintenta automáticamente para evitar costes.*"
             resultado = (texto, r.model)
-        except Exception as error:
-            # No repetir solicitudes de resultado incierto ni errores de configuración.
-            if isinstance(error, ValueError) or not gemini_key or obtener_codigo_error(error) not in (404, 429, 503):
-                raise
-            if indicador is not None:
-                indicador.warning("OpenAI no disponible; usando Gemini de respaldo.")
-    if resultado is None:
-        if not gemini_key:
-            raise RuntimeError("No se configuró una API disponible.")
-        resultado = generar_respuesta_gemini(gemini_key, historial, pregunta,
-                    indicador, tipo_asistente, calculadora, LIMITES_SALIDA_GEMINI[tipo_asistente])
-        # Mantener la política conservadora: no guardar respuestas de respaldo en caché.
-        completo = False
+        except Exception:
+            raise
     if tipo_asistente == "calculadora" and completo:
         if len(cache) >= MAX_CACHE:
             cache.pop(next(iter(cache)))
@@ -648,10 +636,19 @@ def interpretar_error(error):
     codigo = obtener_codigo_error(error)
 
     mensaje = str(error)
+    if "Falta OPENAI_API_KEY" in mensaje:
+        return "Falta OPENAI_API_KEY en la configuración."
+    if isinstance(error, ImportError):
+        return "No se pudo importar el SDK de OpenAI. Revisa la instalación del paquete openai."
+    detalle = getattr(error, "code", None)
+    permitidos = {"insufficient_quota", "rate_limit_exceeded", "model_not_found", "invalid_api_key", "unsupported_parameter", "invalid_request_error", "context_length_exceeded"}
+    sufijo = f" ({detalle})" if isinstance(detalle, str) and detalle in permitidos else ""
+    if codigo == 400:
+        return "OpenAI: error HTTP 400. Solicitud o parámetro incompatible con el modelo" + sufijo + "."
     if "OpenAI sin texto" in mensaje:
         return "OpenAI no generó texto visible. Revisa el consumo registrado en la sesión; no se realizó otro intento."
     if "insufficient_quota" in mensaje.lower():
-        return "Cuota insuficiente de la API. Revisa facturación y límites del proyecto."
+        return "OpenAI: error HTTP 429 (insufficient_quota). Cuota insuficiente de la API. Revisa facturación y límites del proyecto."
     if type(error).__name__ in ("APIConnectionError", "APITimeoutError"):
         return "Problema de conexión o tiempo de espera. No se reintenta automáticamente; el consumo puede ser incierto."
 
@@ -664,33 +661,33 @@ def interpretar_error(error):
 
     if codigo == 503:
         return (
-            "El proveedor de IA está temporalmente saturado. "
+            "OpenAI: error HTTP 503. Servicio temporalmente no disponible. "
             "No fue posible obtener una respuesta. Intenta nuevamente más tarde."
         )
 
     if codigo == 429:
         return (
-            "Se alcanzó el límite de solicitudes "
+            "OpenAI: error HTTP 429. Se alcanzó el límite de solicitudes "
             "o de cuota del proveedor de IA. "
             "Intenta nuevamente más tarde."
         )
 
     if codigo == 404:
         return (
-            "El modelo solicitado no está disponible "
+            "OpenAI: error HTTP 404. El modelo solicitado no está disponible "
             "para tu clave API."
         )
 
     if codigo in (401, 403):
         return (
-            "La clave API no tiene autorización "
+            "OpenAI: error HTTP 401/403. La clave API no tiene autorización "
             "para realizar esta solicitud. "
-            "Revisa OPENAI_API_KEY o GEMINI_API_KEY."
+            "Revisa OPENAI_API_KEY."
         )
 
     return (
-        "No fue posible obtener una respuesta "
-        "del asistente. Revisa la configuración o intenta nuevamente más tarde."
+        f"OpenAI: error {codigo or type(error).__name__}. "
+        "Revisa la configuración o intenta nuevamente más tarde."
     )
 
 
@@ -752,7 +749,7 @@ def mostrar_asistente():
         )
 
         st.info(
-            "Configura OPENAI_API_KEY o GEMINI_API_KEY en el archivo "
+            "Configura OPENAI_API_KEY en el archivo "
             ".streamlit/secrets.toml para activar "
             "el asistente."
         )
@@ -839,7 +836,7 @@ def mostrar_asistente():
             )
 
             # Eliminar la pregunta fallida del
-            # historial enviado a Gemini.
+            # historial enviado a OpenAI.
             st.session_state["ia_mensajes"].pop()
 
             with st.expander(
@@ -857,7 +854,7 @@ def mostrar_asistente():
     # --------------------------------------------------------
 
     st.caption(
-        "Asistente basado en OpenAI y Google Gemini como respaldo. "
+        "Asistente basado en OpenAI. "
         "Las respuestas generadas por IA pueden "
         "contener errores y deben verificarse "
         "antes de utilizarlas en decisiones "

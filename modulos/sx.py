@@ -68,8 +68,16 @@ def diagnostico_sx(prefijo, calculadora, motivo, objetivo, fa, fo, unidad, origi
             if respuesta:
                 st.session_state[clave + "_respuesta"] = respuesta
                 st.session_state[clave + "_modelo"] = modelo
-        except Exception:
+        except Exception as error:
             st.error("No se pudo generar el diagnóstico con IA. Revisa la configuración o intenta nuevamente.")
+            with st.expander("Ver detalles del error"):
+                st.code(f"Tipo de error: {type(error).__name__}")
+                st.code(f"Código HTTP: {getattr(error, 'status_code', None) or getattr(error, 'code', None) or 'no disponible'}")
+                import traceback
+                import re
+                detalle = "".join(traceback.format_exception_only(type(error), error))
+                detalle = re.sub(r"(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)", "[CLAVE OCULTA]", detalle)
+                st.code(detalle)
     if st.session_state.get(clave + "_respuesta"):
         st.markdown(st.session_state[clave + "_respuesta"])
         st.caption(f"Modelo utilizado: {st.session_state.get(clave + '_modelo', '')}")
@@ -935,8 +943,16 @@ def mostrar_calculadora_fa_fo():
 
             st.session_state["sx_fafo_ia_respuesta"] = respuesta
             st.session_state["sx_fafo_ia_modelo"] = modelo
-        except Exception:
+        except Exception as error:
             st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
+            with st.expander("Ver detalles del error"):
+                st.code(f"Tipo de error: {type(error).__name__}")
+                st.code(f"Código HTTP: {getattr(error, 'status_code', None) or getattr(error, 'code', None) or 'no disponible'}")
+                import traceback
+                import re
+                detalle = "".join(traceback.format_exception_only(type(error), error))
+                detalle = re.sub(r"(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)", "[CLAVE OCULTA]", detalle)
+                st.code(detalle)
 
     if not datos_validos_ia:
         st.info(
@@ -1873,8 +1889,16 @@ def mostrar_sx():
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_ex_ia_respuesta"] = respuesta
                 st.session_state["sx_ex_ia_modelo"] = modelo
-            except Exception:
+            except Exception as error:
                 st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
+                with st.expander("Ver detalles del error"):
+                    st.code(f"Tipo de error: {type(error).__name__}")
+                    st.code(f"Código HTTP: {getattr(error, 'status_code', None) or getattr(error, 'code', None) or 'no disponible'}")
+                    import traceback
+                    import re
+                    detalle = "".join(traceback.format_exception_only(type(error), error))
+                    detalle = re.sub(r"(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)", "[CLAVE OCULTA]", detalle)
+                    st.code(detalle)
 
         if st.session_state.get("sx_ex_ia_respuesta"):
             st.markdown("#### 🤖 Interpretación del asistente")
@@ -2244,8 +2268,16 @@ def mostrar_sx():
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_re_ia_respuesta"] = respuesta
                 st.session_state["sx_re_ia_modelo"] = modelo
-            except Exception:
+            except Exception as error:
                 st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
+                with st.expander("Ver detalles del error"):
+                    st.code(f"Tipo de error: {type(error).__name__}")
+                    st.code(f"Código HTTP: {getattr(error, 'status_code', None) or getattr(error, 'code', None) or 'no disponible'}")
+                    import traceback
+                    import re
+                    detalle = "".join(traceback.format_exception_only(type(error), error))
+                    detalle = re.sub(r"(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)", "[CLAVE OCULTA]", detalle)
+                    st.code(detalle)
         if motivo_re:
             diagnostico_sx("sx_re", "sx_reextraccion", motivo_re, corriente_a_calcular,
                            flujo_acuoso_ingresado, flujo_organico_ingresado, unidad_volumen,
@@ -2495,8 +2527,16 @@ svg{{width:100%;min-width:1040px;height:auto}}
                     raise ValueError("El asistente no devolvió una respuesta.")
                 st.session_state["sx_cc_ia_respuesta_unica"] = respuesta
                 st.session_state["sx_cc_ia_modelo_unico"] = modelo
-            except Exception:
+            except Exception as error:
                 st.error("No se pudo generar la explicación con IA. Revisa la configuración o intenta nuevamente.")
+                with st.expander("Ver detalles del error"):
+                    st.code(f"Tipo de error: {type(error).__name__}")
+                    st.code(f"Código HTTP: {getattr(error, 'status_code', None) or getattr(error, 'code', None) or 'no disponible'}")
+                    import traceback
+                    import re
+                    detalle = "".join(traceback.format_exception_only(type(error), error))
+                    detalle = re.sub(r"(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)", "[CLAVE OCULTA]", detalle)
+                    st.code(detalle)
         if st.session_state.get("sx_cc_ia_respuesta_unica"):
             st.markdown(st.session_state["sx_cc_ia_respuesta_unica"])
             if st.session_state.get("sx_cc_ia_modelo_unico"):
